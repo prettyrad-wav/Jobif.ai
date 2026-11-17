@@ -10,6 +10,7 @@ Jobif.ai has no server and never calls an AI API itself. Every AI feature (event
 
 ## Consequences
 
-- Discovery only runs when the user invokes a skill. The dashboard and nudges remind the user when discovery results go stale.
-- A dashboard button can't trigger the agent, so "add to calendar" uses Google Calendar template links instead of the user's Google connector.
+- The app must be self-contained: users shouldn't have to switch between the dashboard and a chat. Discovery buttons on the dashboard run the user's installed agent headlessly (`claude -p` / `codex exec`) using their existing subscription. The slash commands remain a fallback. Discovery still only runs when the user triggers it, so the dashboard and Nudges remind them when results go stale.
+- Headless agent runs take a minute and can fail when the CLI is logged out or misconfigured, so they suit occasional jobs like discovery, with clear error messages. "Add to calendar" needs to be instant and work for everyone, so it uses Google Calendar template links instead of the agent's Google connector.
+- An optional "paste an API key" mode was deferred, not rejected: it fits the polished rebuild better. The discovery instructions live in one place so any provider could reuse them.
 - Skills must work in both Claude Code and Codex, because cohorts vary in which tool they use.
