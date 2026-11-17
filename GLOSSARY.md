@@ -90,8 +90,12 @@ A job the job seeker has applied to. Applications count toward the Application C
 The Contact who led the job seeker to an Application. An Application has at most one.
 _Avoid_: Warm intro (that's the Achievement), recommendation
 
+**Correspondence**:
+A dated message about an Application, either sent or received, such as a follow-up email to a recruiter or a reply asking for availability.
+_Avoid_: Touchpoint, interaction, follow-up (a follow-up is just one kind of sent Correspondence)
+
 **No Response**:
-The status of an Application with no update for 30 days.
+The status of an Application with no Correspondence for 30 days since the last Correspondence, or since it was applied if there's none.
 _Avoid_: Ghosted
 
 ## Engagement
