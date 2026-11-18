@@ -2,12 +2,11 @@
 // `jobif init <dir>` creates a job-hunt repo; `jobif` (run inside one) opens the dashboard.
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import open from "open";
 import { createApp } from "../server/app.ts";
-import { createJobHuntRepo, JobHuntRepoExistsError } from "../template/jobHuntRepo.ts";
+import { createJobHuntRepo, isJobHuntRepo, JobHuntRepoExistsError } from "../template/jobHuntRepo.ts";
 
 const PORT = 4321;
 
@@ -36,7 +35,7 @@ async function init(dir: string | undefined): Promise<void> {
 
 function start(): void {
   const repoDir = process.cwd();
-  if (!existsSync(join(repoDir, "data"))) {
+  if (!isJobHuntRepo(repoDir)) {
     fail("This folder isn't a job-hunt repo. Create one with `npx jobif init <dir>`, then run `npx jobif` inside it.");
   }
 

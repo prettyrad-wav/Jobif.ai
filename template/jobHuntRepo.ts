@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { JobHuntState } from "../core/evaluate.ts";
 
-export const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 1;
 
 /** Each data file and the empty contents `jobif init` writes into it. */
 const DATA_FILES: Record<string, object> = {
@@ -22,7 +22,7 @@ const DATA_FILES: Record<string, object> = {
 };
 
 /** Git-ignored file that will hold the GitHub token (Slice 5). */
-export const TOKEN_ENV_FILE = ".env";
+const TOKEN_ENV_FILE = ".env";
 
 const AGENTS_MD = `# My job hunt
 
@@ -72,6 +72,11 @@ export class JobHuntRepoExistsError extends Error {
     super(`${dir} already contains ${existing.join(", ")}`);
     this.existing = existing;
   }
+}
+
+/** Whether `dir` looks like a job-hunt repo made by `jobif init`. */
+export function isJobHuntRepo(dir: string): boolean {
+  return existsSync(join(dir, "data"));
 }
 
 /** Reads every data file in the job-hunt repo at `dir`. */

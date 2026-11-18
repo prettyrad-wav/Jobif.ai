@@ -8,12 +8,14 @@ import { createJobHuntRepo } from "../template/jobHuntRepo.ts";
 import { createApp } from "./app.ts";
 
 describe("server", () => {
+  let tempDir: string;
   let repoDir: string;
   let server: Server;
   let baseUrl: string;
 
   beforeEach(async () => {
-    repoDir = join(await mkdtemp(join(tmpdir(), "jobif-")), "my-job-hunt");
+    tempDir = await mkdtemp(join(tmpdir(), "jobif-"));
+    repoDir = join(tempDir, "my-job-hunt");
     await createJobHuntRepo(repoDir);
     server = createApp(repoDir).listen(0);
     await new Promise((resolve) => server.once("listening", resolve));
@@ -22,7 +24,7 @@ describe("server", () => {
 
   afterEach(async () => {
     await new Promise((resolve) => server.close(resolve));
-    await rm(repoDir, { recursive: true, force: true });
+    await rm(tempDir, { recursive: true, force: true });
   });
 
   it("returns the four Tracks for a freshly initialised job-hunt repo", async () => {
