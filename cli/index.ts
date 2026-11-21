@@ -2,8 +2,7 @@
 // `jobif init <dir>` creates a job-hunt repo; `jobif` (run inside one) opens the dashboard.
 
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import open from "open";
 import { createApp } from "../server/app.ts";
 import { createJobHuntRepo, isJobHuntRepo, JobHuntRepoExistsError } from "../template/jobHuntRepo.ts";
@@ -39,8 +38,8 @@ function start(): void {
     fail("This folder isn't a job-hunt repo. Create one with `npx jobif init <dir>`, then run `npx jobif` inside it.");
   }
 
-  // The built dashboard sits next to this file: dist/cli/index.js -> dist/client/
-  const clientDir = fileURLToPath(new URL("../client", import.meta.url));
+  // The built dashboard is next to this file's folder: dist/cli/ and dist/client/
+  const clientDir = join(import.meta.dirname, "../client");
   const server = createApp(repoDir, clientDir).listen(PORT, () => {
     const url = `http://localhost:${PORT}`;
     console.log(`Jobif.ai dashboard running at ${url} (Ctrl+C to stop)`);
