@@ -1,0 +1,18 @@
+{
+  // Type-checks the dashboard. Vite does the actual building, so nothing is emitted here.
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["es2023", "dom"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "types": ["vite/client"]
+  },
+  "include": ["src", "../core"],
+  "exclude": ["../core/**/*.test.ts"]
+}
