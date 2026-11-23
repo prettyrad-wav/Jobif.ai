@@ -15,13 +15,17 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/evaluation")
-      .then((response) => {
+    async function loadEvaluation() {
+      try {
+        const response = await fetch("/api/evaluation");
         if (!response.ok) throw new Error(`Server returned ${response.status}`);
-        return response.json() as Promise<Evaluation>;
-      })
-      .then(setEvaluation)
-      .catch((e: Error) => setError(e.message));
+        setEvaluation((await response.json()) as Evaluation);
+      } catch (e) {
+        // TypeScript types `e` as `unknown`, because JavaScript can throw any value, not only Errors.
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    }
+    void loadEvaluation();
   }, []);
 
   return (
