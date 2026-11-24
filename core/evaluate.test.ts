@@ -32,7 +32,7 @@ describe("evaluate", () => {
   describe("Interview Prep Commitment progress", () => {
     it("counts problems solved in the current weekly Period against the target", () => {
       const state = jobHunt({
-        commitments: [{ track: "interviewPrep", target: 5, period: "week" }],
+        commitments: [{ track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" }],
         solvedProblems: [
           { slug: "two-integer-sum", solvedAt: "2026-11-23T09:00:00Z" }, // Monday
           { slug: "is-anagram", solvedAt: "2026-11-25T18:00:00Z" }, // Wednesday
@@ -42,6 +42,7 @@ describe("evaluate", () => {
 
       // Wednesday 26 November 2026
       expect(interviewPrep(state, "2026-11-26T12:00:00Z").progress).toEqual({
+        period: "week",
         periodStart: "2026-11-23",
         periodEnd: "2026-11-29",
         done: 2,
@@ -61,7 +62,7 @@ describe("evaluate", () => {
     it("starts a fresh Period at midnight between Sunday and Monday", () => {
       const state = jobHunt({
         settings: { timeZone: "America/New_York" },
-        commitments: [{ track: "interviewPrep", target: 3, period: "week" }],
+        commitments: [{ track: "interviewPrep", target: 3, period: "week", startsOn: "2026-11-23" }],
         // 23:59 on Sunday 29 November in New York
         solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-30T04:59:00Z" }],
       });
@@ -81,7 +82,7 @@ describe("evaluate", () => {
       const solvedProblems = [{ slug: "two-integer-sum", solvedAt: "2026-11-30T01:00:00Z" }];
       // `as const` keeps "interviewPrep" as that exact value instead of widening it to any string,
       // which is what the Commitment type needs.
-      const commitments = [{ track: "interviewPrep" as const, target: 3, period: "week" as const }];
+      const commitments = [{ track: "interviewPrep" as const, target: 3, period: "week" as const, startsOn: "2026-11-23" }];
       const now = "2026-11-30T02:00:00Z";
 
       const losAngeles = jobHunt({ settings: { timeZone: "America/Los_Angeles" }, commitments, solvedProblems });
@@ -100,7 +101,7 @@ describe("evaluate", () => {
     });
 
     it("keeps the Period in progress even when the target is already met or can't be met", () => {
-      const commitments = [{ track: "interviewPrep" as const, target: 1, period: "week" as const }];
+      const commitments = [{ track: "interviewPrep" as const, target: 1, period: "week" as const, startsOn: "2026-11-23" }];
       const met = jobHunt({
         commitments,
         solvedProblems: [
@@ -113,6 +114,173 @@ describe("evaluate", () => {
       // Sunday night with nothing done: still in progress, never failed.
       const behind = jobHunt({ commitments });
       expect(interviewPrep(behind, "2026-11-29T23:59:00Z").progress).toMatchObject({ done: 0, status: "inProgress" });
+    });
+  });
+
+  describe("Streaks", () => {
+    /** A weekly Interview Prep Commitment of `target`, starting on the Monday `startsOn`. */
+    function weekly(target: number, startsOn: string) {
+      return { track: "interviewPrep" as const, target, period: "week" as const, startsOn };
+    }
+
+    /** One solved problem per date, each at noon UTC. */
+    function solvesOn(...dates: string[]) {
+      return dates.map((date, i) => ({ slug: `problem-${i}`, solvedAt: `${date}T12:00:00Z` }));
+    }
+
+    it("extends the Streak for each ended Period that met its Commitment, but not the current one", () => {
+      const state = jobHunt({
+        commitments: [weekly(1, "2026-11-02")],
+        // Weeks of 2 Nov, 9 Nov and 16 Nov met; this week (23 Nov) met too, but it hasn't ended.
+        solvedProblems: solvesOn("2026-11-03", "2026-11-10", "2026-11-17", "2026-11-23"),
+      });
+
+      expect(interviewPrep(state, "2026-11-26T12:00:00Z").streak).toEqual({ count: 3, freezes: 0 });
+    });
+
+    it("resets the Streak to 0 on a missed Period with no Streak Freeze banked", () => {
+      const state = jobHunt({
+        commitments: [weekly(1, "2026-11-02")],
+        // Weeks of 2 Nov and 9 Nov met, 16 Nov missed.
+        solvedProblems: solvesOn("2026-11-03", "2026-11-10"),
+      });
+
+      expect(interviewPrep(state, "2026-11-26T12:00:00Z").streak).toEqual({ count: 0, freezes: 0 });
+    });
+
+    it("earns a Streak Freeze for every 4 Periods met in a row", () => {
+      const state = jobHunt({
+        commitments: [weekly(1, "2026-10-05")],
+        // Seven weeks met, 5 Oct to 16 Nov: one Freeze at week 4, the second not yet.
+        solvedProblems: solvesOn("2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16"),
+      });
+
+      expect(interviewPrep(state, "2026-11-26T12:00:00Z").streak).toEqual({ count: 7, freezes: 1 });
+    });
+
+    it("uses a banked Streak Freeze automatically on a missed Period, keeping the Streak", () => {
+      const state = jobHunt({
+        commitments: [weekly(1, "2026-10-19")],
+        // Four weeks met (19 Oct to 9 Nov) earn a Freeze; 16 Nov is missed and uses it.
+        solvedProblems: solvesOn("2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09"),
+      });
+
+      expect(interviewPrep(state, "2026-11-26T12:00:00Z").streak).toEqual({ count: 4, freezes: 0 });
+    });
+
+    it("resets the Streak on a second miss once the only Freeze is used up", () => {
+      const state = jobHunt({
+        commitments: [weekly(1, "2026-10-12")],
+        // Four weeks met (12 Oct to 2 Nov) earn a Freeze; 9 Nov uses it, 16 Nov has none left.
+        solvedProblems: solvesOn("2026-10-12", "2026-10-19", "2026-10-26", "2026-11-02"),
+      });
+
+      expect(interviewPrep(state, "2026-11-26T12:00:00Z").streak).toEqual({ count: 0, freezes: 0 });
+    });
+
+    it("starts counting toward the next Freeze again after a Freeze saves a miss", () => {
+      const state = jobHunt({
+        commitments: [weekly(1, "2026-09-21")],
+        solvedProblems: solvesOn(
+          "2026-09-21", "2026-09-28", "2026-10-05", "2026-10-12", // 4 met: Freeze earned
+          // week of 19 Oct missed: the Freeze is used
+          "2026-10-26", "2026-11-02", "2026-11-09", // 3 met since the miss: not enough for another
+        ),
+      });
+
+      expect(interviewPrep(state, "2026-11-19T12:00:00Z").streak).toEqual({ count: 7, freezes: 0 });
+    });
+
+    it("banks at most 2 Streak Freezes", () => {
+      // Twelve weeks met in a row, 31 Aug to 16 Nov, would earn 3 Freezes without the cap.
+      const twelveWeeks = Array.from({ length: 12 }, (_, i) => {
+        const day = new Date(Date.UTC(2026, 7, 31 + i * 7));
+        return day.toISOString().slice(0, 10);
+      });
+      const state = jobHunt({
+        commitments: [weekly(1, "2026-08-31")],
+        solvedProblems: solvesOn(...twelveWeeks),
+      });
+
+      expect(interviewPrep(state, "2026-11-26T12:00:00Z").streak).toEqual({ count: 12, freezes: 2 });
+    });
+
+    it("judges the Period a Commitment was lowered in against the old target", () => {
+      const state = jobHunt({
+        // Lowered from 3 to 1 during the week of 9 Nov, so 1 applies from 16 Nov.
+        commitments: [weekly(3, "2026-11-02"), weekly(1, "2026-11-16")],
+        solvedProblems: solvesOn(
+          "2026-11-02", "2026-11-03", "2026-11-04", // week of 2 Nov: 3 of 3, met
+          "2026-11-10", // week of 9 Nov: 1 of 3, missed
+          "2026-11-17", // week of 16 Nov: 1 of 1, met
+        ),
+      });
+
+      const summary = interviewPrep(state, "2026-11-26T12:00:00Z");
+      expect(summary.streak).toEqual({ count: 1, freezes: 0 });
+      expect(summary.progress).toMatchObject({ target: 1 });
+    });
+
+    it("carries the Streak on through a Commitment change", () => {
+      const state = jobHunt({
+        commitments: [weekly(1, "2026-11-02"), weekly(2, "2026-11-16")],
+        solvedProblems: solvesOn("2026-11-03", "2026-11-10", "2026-11-17", "2026-11-18"),
+      });
+
+      expect(interviewPrep(state, "2026-11-26T12:00:00Z").streak).toEqual({ count: 3, freezes: 0 });
+    });
+
+    it("shows the current Commitment's progress while a change waits for the next Period", () => {
+      const state = jobHunt({
+        commitments: [weekly(3, "2026-11-16"), weekly(1, "2026-11-30")],
+        solvedProblems: solvesOn("2026-11-24"),
+      });
+
+      const summary = interviewPrep(state, "2026-11-26T12:00:00Z");
+      expect(summary.progress).toMatchObject({ done: 1, target: 3 });
+      expect(summary.upcomingCommitment).toEqual({ target: 1, period: "week", startsOn: "2026-11-30" });
+    });
+
+    it("has no upcoming Commitment once a change takes effect", () => {
+      const state = jobHunt({ commitments: [weekly(3, "2026-11-16"), weekly(1, "2026-11-23")] });
+
+      expect(interviewPrep(state, "2026-11-26T12:00:00Z").upcomingCommitment).toBeNull();
+    });
+
+    it("judges monthly Commitments over calendar months", () => {
+      const state = jobHunt({
+        commitments: [{ track: "interviewPrep", target: 2, period: "month", startsOn: "2026-09-01" }],
+        solvedProblems: solvesOn(
+          "2026-09-01", "2026-09-30", // September: 2 of 2, met
+          "2026-10-01", "2026-10-31", // October: 2 of 2, met
+          "2026-11-01", // November: still in progress
+        ),
+      });
+
+      const summary = interviewPrep(state, "2026-11-30T12:00:00Z");
+      expect(summary.streak).toEqual({ count: 2, freezes: 0 });
+      expect(summary.progress).toEqual({
+        period: "month",
+        periodStart: "2026-11-01",
+        periodEnd: "2026-11-30",
+        done: 1,
+        target: 2,
+        status: "inProgress",
+      });
+    });
+
+    it("judges February and month ends in the user's time zone", () => {
+      const state = jobHunt({
+        settings: { timeZone: "America/New_York" },
+        commitments: [{ track: "interviewPrep", target: 1, period: "month", startsOn: "2027-02-01" }],
+        // 23:30 on Sunday 28 February in New York, though it's already March in UTC.
+        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2027-03-01T04:30:00Z" }],
+      });
+
+      // 1 March in New York: February has ended and was met.
+      expect(interviewPrep(state, "2027-03-01T05:00:00Z").streak).toEqual({ count: 1, freezes: 0 });
+      // Still 28 February in New York: February isn't judged yet.
+      expect(interviewPrep(state, "2027-03-01T04:45:00Z").streak).toEqual({ count: 0, freezes: 0 });
     });
   });
 
