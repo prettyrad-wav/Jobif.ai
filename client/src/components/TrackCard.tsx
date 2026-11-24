@@ -1,43 +1,41 @@
-import type { Track, TrackSummary } from "../../../core/evaluate.ts";
-// A plain `import` (not `import type`) because this is a value, but it's only a small array.
-import { COUNTED_TRACKS } from "../../../core/evaluate.ts";
+import type { CommitmentChange } from "../../../core/commitments.ts";
+import type { TrackSummary } from "../../../core/evaluate.ts";
+// A plain `import` (not `import type`) because these are values, but they're only small lookups.
+import { COUNTED_TRACKS, TRACK_NAMES } from "../../../core/tracks.ts";
 import { CommitmentForm } from "./CommitmentForm.tsx";
 import { ProgressBar } from "./ProgressBar.tsx";
 import { StreakFlame } from "./StreakFlame.tsx";
 
-const TRACK_NAMES: Record<Track, string> = {
-  project: "Project",
-  networking: "Networking",
-  application: "Application",
-  interviewPrep: "Interview Prep",
-};
-
 // `{ summary: TrackSummary; ... }` describes the props this component takes.
-// `(track: Track, target: number) => void` is the type of a function that takes those two
-// arguments and returns nothing.
+// `(change: CommitmentChange) => void` is the type of a function that takes a Commitment change
+// and returns nothing.
 export function TrackCard({
   summary,
   onSaveCommitment,
 }: {
   summary: TrackSummary;
-  onSaveCommitment: (track: Track, target: number) => void;
+  onSaveCommitment: (change: CommitmentChange) => void;
 }) {
-  const canSetCommitment = COUNTED_TRACKS.includes(summary.track);
+  const { track, commitment, progress, streak, upcomingCommitment } = summary;
 
   return (
     <article className="track-card">
       <header className="track-card-header">
-        <h2>{TRACK_NAMES[summary.track]} Track</h2>
-        {summary.streak && <StreakFlame streak={summary.streak} />}
+        <h2>{TRACK_NAMES[track]} Track</h2>
+        {streak && <StreakFlame streak={streak} />}
       </header>
-      {summary.progress && <ProgressBar progress={summary.progress} />}
-      {canSetCommitment && (
-        <CommitmentForm
-          current={summary.progress?.target ?? null}
-          upcoming={summary.upcomingCommitment}
-          onSave={(target) => onSaveCommitment(summary.track, target)}
-        />
+      {progress && <ProgressBar progress={progress} />}
+      {commitment && !COUNTED_TRACKS.includes(track) && (
+        <p className="not-counted">Progress tracking for this Track is coming soon.</p>
       )}
+      <CommitmentForm
+        // Remount the form when the saved Commitments change, so its boxes show the new values.
+        key={JSON.stringify([commitment, upcomingCommitment])}
+        track={track}
+        current={commitment}
+        upcoming={upcomingCommitment}
+        onSave={(target, period) => onSaveCommitment({ track, target, period })}
+      />
     </article>
   );
 }

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -198,10 +199,147 @@ describe("server", () => {
     expect((await readDataFile("commitments.json")).commitments).toEqual([]);
   });
 
-  it("rejects a Commitment for an unknown Track, or one that doesn't count anything yet", async () => {
+  it("rejects a Commitment for an unknown Track", async () => {
     expect((await send("PUT", "/api/commitments/cooking", { target: 5 })).status).toBe(404);
-    expect((await send("PUT", "/api/commitments/networking", { target: 5 })).status).toBe(404);
     expect((await readDataFile("commitments.json")).commitments).toEqual([]);
+  });
+
+  it("sets a Commitment on a Track that doesn't count its actions yet", async () => {
+    await setTimeZone("UTC");
+    const response = await send("PUT", "/api/commitments/networking", { target: 2, period: "month" });
+
+    expect(response.status).toBe(200);
+    expect((await readDataFile("commitments.json")).commitments).toEqual([
+      { track: "networking", target: 2, period: "month", startsOn: "2026-11-01" },
+    ]);
+    const networking = (await response.json()).tracks.find((t: { track: string }) => t.track === "networking");
+    expect(networking).toMatchObject({ commitment: { target: 2, period: "month" }, progress: null, streak: null });
+  });
+
+  describe("onboarding", () => {
+    beforeEach(() => setTimeZone("UTC"));
+
+    const form = {
+      projectRepo: "https://github.com/prettyrad-wav/fair-schedule",
+      githubToken: "github_pat_abc123",
+      milestones: { mvp: "2099-01-31", firstUser: "2099-03-15", pivotCheckpoint: "2099-11-23" },
+      commitments: [
+        { track: "project", target: 4, period: "week" },
+        { track: "networking", target: 2, period: "month" },
+        { track: "application", target: 7, period: "week" },
+        { track: "interviewPrep", target: 5, period: "week" },
+      ],
+      location: { place: "Tampa, FL", searchRadiusMiles: 25, remotePreference: "any" },
+    };
+
+    it("is shown on first launch", async () => {
+      const evaluation = await (await fetch(`${baseUrl}/api/evaluation`)).json();
+
+      expect(evaluation.onboarded).toBe(false);
+    });
+
+    it("completes onboarding, saving each answer to its data file and the token to .env", async () => {
+      const response = await send("POST", "/api/onboarding", form);
+
+      expect(response.status).toBe(200);
+      expect(await readDataFile("settings.json")).toEqual({
+        schemaVersion: 2,
+        timeZone: "UTC",
+        onboardedAt: "2026-11-25T12:00:00.000Z",
+        projectRepo: { owner: "prettyrad-wav", name: "fair-schedule" },
+        location: { place: "Tampa, FL", searchRadiusMiles: 25, remotePreference: "any" },
+      });
+      expect(await readDataFile("milestones.json")).toEqual({
+        schemaVersion: 2,
+        milestones: [
+          { kind: "mvp", targetDate: "2099-01-31" },
+          { kind: "firstUser", targetDate: "2099-03-15" },
+          { kind: "pivotCheckpoint", targetDate: "2099-11-23" },
+        ],
+      });
+      // Each Commitment starts in the current Period: this week, or this month for Networking.
+      const commitments = [
+        { track: "project", target: 4, period: "week", startsOn: "2026-11-23" },
+        { track: "networking", target: 2, period: "month", startsOn: "2026-11-01" },
+        { track: "application", target: 7, period: "week", startsOn: "2026-11-23" },
+        { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
+      ];
+      expect(await readDataFile("commitments.json")).toEqual({ schemaVersion: 2, commitments });
+
+      // The token stays out of data/, which gets pushed to GitHub, and goes in the git-ignored .env.
+      expect(await readFile(join(repoDir, ".env"), "utf8")).toBe("GITHUB_TOKEN=github_pat_abc123\n");
+      expect(await readFile(join(repoDir, ".gitignore"), "utf8")).toMatch(/^\.env$/m);
+      for (const name of ["settings.json", "milestones.json", "commitments.json"]) {
+        expect(await readFile(join(repoDir, "data", name), "utf8")).not.toContain("github_pat");
+      }
+
+      // The answer is the fresh Evaluation: onboarding no longer blocks the dashboard.
+      const evaluation = await response.json();
+      expect(evaluation.onboarded).toBe(true);
+      expect(evaluation.tracks.map((t: { commitment: unknown }) => t.commitment)).toEqual(commitments);
+    });
+
+    it("works without a project, a token or a Pivot Checkpoint", async () => {
+      const response = await send("POST", "/api/onboarding", {
+        ...form,
+        projectRepo: "",
+        githubToken: "",
+        milestones: { ...form.milestones, pivotCheckpoint: null },
+      });
+
+      expect(response.status).toBe(200);
+      expect((await readDataFile("settings.json")).projectRepo).toBeNull();
+      expect((await readDataFile("milestones.json")).milestones.map((m: { kind: string }) => m.kind)).toEqual([
+        "mvp",
+        "firstUser",
+      ]);
+      expect(existsSync(join(repoDir, ".env"))).toBe(false);
+    });
+
+    it("replaces an earlier token in .env and keeps the file's other lines", async () => {
+      await writeFile(join(repoDir, ".env"), "OTHER=1\nGITHUB_TOKEN=old\n");
+
+      await send("POST", "/api/onboarding", form);
+
+      expect(await readFile(join(repoDir, ".env"), "utf8")).toBe("OTHER=1\nGITHUB_TOKEN=github_pat_abc123\n");
+    });
+
+    it("rejects an invalid form with every problem, saving nothing", async () => {
+      const response = await send("POST", "/api/onboarding", { ...form, projectRepo: "nope", location: {} });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toHaveLength(4);
+      expect((await readDataFile("settings.json")).onboardedAt).toBeUndefined();
+      expect((await readDataFile("commitments.json")).commitments).toEqual([]);
+      expect(existsSync(join(repoDir, ".env"))).toBe(false);
+    });
+
+    it("can't be run again once it's done", async () => {
+      await send("POST", "/api/onboarding", form);
+
+      const response = await send("POST", "/api/onboarding", { ...form, location: { ...form.location, place: "Miami, FL" } });
+
+      expect(response.status).toBe(409);
+      expect((await readDataFile("settings.json")).location.place).toBe("Tampa, FL");
+    });
+
+    it("keeps a Commitment set before onboarding existed, and changes to it wait for the next Period", async () => {
+      // A job hunt started in Slice 1 already has an Interview Prep Commitment this week.
+      await send("PUT", "/api/commitments/interviewPrep", { target: 5 });
+
+      await send("POST", "/api/onboarding", {
+        ...form,
+        commitments: [...form.commitments.slice(0, 3), { track: "interviewPrep", target: 3, period: "week" }],
+      });
+
+      const interviewPrep = (await readDataFile("commitments.json")).commitments.filter(
+        (c: { track: string }) => c.track === "interviewPrep",
+      );
+      expect(interviewPrep).toEqual([
+        { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
+        { track: "interviewPrep", target: 3, period: "week", startsOn: "2026-11-30" },
+      ]);
+    });
   });
 
   describe("a job-hunt repo saved by an older version of jobif", () => {

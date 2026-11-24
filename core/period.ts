@@ -26,6 +26,18 @@ export function localDate(instant: Date, timeZone: string): LocalDate {
   }).format(instant);
 }
 
+/**
+ * Whether `value` is a real calendar date written as "YYYY-MM-DD", so "2027-02-30" is not.
+ * `value is LocalDate` tells TypeScript that after a `true` answer, `value` is a LocalDate.
+ */
+export function isLocalDate(value: unknown): value is LocalDate {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  // JavaScript rolls impossible dates over (30 February becomes 2 March), so a real date
+  // is one that comes back unchanged.
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 /** The Monday-to-Sunday week containing `date`. */
 export function weekContaining(date: LocalDate): Period {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay(); // 0 = Sunday … 6 = Saturday

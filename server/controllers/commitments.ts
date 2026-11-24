@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
-import { COUNTED_TRACKS, type Track } from "../../core/evaluate.ts";
-import { PERIOD_KINDS } from "../../core/period.ts";
+import { commitmentError } from "../../core/commitments.ts";
+import type { PeriodKind } from "../../core/period.ts";
+import { TRACKS, type Track } from "../../core/tracks.ts";
 import { changeCommitment } from "../../template/jobHuntRepo.ts";
 import { nowOf, repoDirOf, sendEvaluation } from "./shared.ts";
 
@@ -11,20 +12,18 @@ import { nowOf, repoDirOf, sendEvaluation } from "./shared.ts";
 export async function putCommitment(req: Request, res: Response): Promise<void> {
   // `as Track` tells TypeScript to trust us; the `includes` check makes that true.
   const track = req.params.track as Track;
-  if (!COUNTED_TRACKS.includes(track)) {
-    res.status(404).json({ error: `Commitments can't be set on the "${req.params.track}" Track yet.` });
+  if (!TRACKS.includes(track)) {
+    res.status(404).json({ error: `There's no "${req.params.track}" Track.` });
     return;
   }
   const target = req.body?.target;
-  if (!Number.isInteger(target) || target < 1) {
-    res.status(400).json({ error: "target must be a whole number of at least 1." });
-    return;
-  }
   const period = req.body?.period ?? "week";
-  if (!PERIOD_KINDS.includes(period)) {
-    res.status(400).json({ error: 'period must be "week" or "month".' });
+  const error = commitmentError(track, target, period);
+  if (error) {
+    res.status(400).json({ error });
     return;
   }
-  await changeCommitment(repoDirOf(req), { track, target, period }, nowOf(req));
+  // After commitmentError passes, `period` is "week" or "month"; `as PeriodKind` tells TypeScript so.
+  await changeCommitment(repoDirOf(req), { track, target, period: period as PeriodKind }, nowOf(req));
   await sendEvaluation(req, res);
 }

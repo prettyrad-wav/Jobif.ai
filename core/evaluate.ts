@@ -3,7 +3,7 @@
 // so they always agree on Streaks, progress and Achievements.
 
 import { BLIND_75, neetCodeUrl } from "./blind75.ts";
-import { commitmentHistory, currentCommitment } from "./commitments.ts";
+import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
 import {
   isInPeriod,
   localDate,
@@ -13,30 +13,7 @@ import {
   type Period,
   type PeriodKind,
 } from "./period.ts";
-
-export type Track = "project" | "networking" | "application" | "interviewPrep";
-
-export const TRACKS: readonly Track[] = [
-  "project",
-  "networking",
-  "application",
-  "interviewPrep",
-];
-
-/** The Tracks whose actions are counted so far. The others join in their own slices. */
-export const COUNTED_TRACKS: readonly Track[] = ["interviewPrep"];
-
-/**
- * A user-set target number of actions per Period on a Track. A Track keeps every Commitment
- * it has had: each one applies from `startsOn` until the next one takes over.
- */
-export interface Commitment {
-  track: Track;
-  target: number;
-  period: PeriodKind;
-  /** The first day of the first Period this Commitment applies to. */
-  startsOn: LocalDate;
-}
+import { COUNTED_TRACKS, TRACKS, type Track } from "./tracks.ts";
 
 /** A Blind 75 problem the job seeker checked off. */
 export interface SolvedProblem {
@@ -49,6 +26,8 @@ export interface SolvedProblem {
 export interface Settings {
   /** An IANA time zone such as "America/New_York". Periods start and end in this zone. */
   timeZone: string;
+  /** When the job seeker finished onboarding, as an ISO timestamp, or null until they have. */
+  onboardedAt: string | null;
 }
 
 /** Everything read from the job-hunt repo's data files. */
@@ -83,9 +62,11 @@ export interface Streak {
 
 export interface TrackSummary {
   track: Track;
-  /** Null until the job seeker sets a Commitment on this Track. */
+  /** The Commitment in effect now. Null until the job seeker sets one on this Track. */
+  commitment: Commitment | null;
+  /** Null without a Commitment, or on a Track that doesn't count its actions yet. */
   progress: Progress | null;
-  /** Null until the job seeker sets a Commitment on this Track. */
+  /** Null without a Commitment, or on a Track that doesn't count its actions yet. */
   streak: Streak | null;
   /**
    * A saved Commitment change waiting for the next Period, or null if there isn't one.
@@ -108,6 +89,8 @@ export interface ChecklistCategory {
 }
 
 export interface Evaluation {
+  /** False until the job seeker finishes onboarding, which the dashboard shows first. */
+  onboarded: boolean;
   tracks: TrackSummary[];
   blind75: {
     categories: ChecklistCategory[];
@@ -120,12 +103,25 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
 
   function summaryFor(track: Track): TrackSummary {
     const history = commitmentHistory(state.commitments, track);
-    if (history.length === 0) return { track, progress: null, streak: null, upcomingCommitment: null };
-    const dates = actionDates(state, track, timeZone);
-    const doneIn = (period: Period) => dates.filter((date) => isInPeriod(date, period)).length;
+    if (history.length === 0) {
+      return { track, commitment: null, progress: null, streak: null, upcomingCommitment: null };
+    }
 
     // Falls back to the first Commitment only if the clock has gone back before it started.
     const current = currentCommitment(history, today) ?? history[0];
+    const upcoming = history.find((c) => c.startsOn > today);
+    const upcomingCommitment = upcoming
+      ? { target: upcoming.target, period: upcoming.period, startsOn: upcoming.startsOn }
+      : null;
+
+    // A Track that doesn't count its actions yet shows its Commitment, but no progress or Streak:
+    // with nothing counted, every Period would look missed.
+    if (!COUNTED_TRACKS.includes(track)) {
+      return { track, commitment: current, progress: null, streak: null, upcomingCommitment };
+    }
+
+    const dates = actionDates(state, track, timeZone);
+    const doneIn = (period: Period) => dates.filter((date) => isInPeriod(date, period)).length;
     const currentPeriod = periodContaining(today, current.period);
     const progress: Progress = {
       period: current.period,
@@ -152,12 +148,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       }
     }
 
-    const upcoming = history.find((c) => c.startsOn > today);
-    const upcomingCommitment = upcoming
-      ? { target: upcoming.target, period: upcoming.period, startsOn: upcoming.startsOn }
-      : null;
-
-    return { track, progress, streak: { count, freezes }, upcomingCommitment };
+    return { track, commitment: current, progress, streak: { count, freezes }, upcomingCommitment };
   }
 
   const solvedAt = new Map(state.solvedProblems.map((p) => [p.slug, p.solvedAt]));
@@ -173,7 +164,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     })),
   };
 
-  return { tracks: TRACKS.map(summaryFor), blind75 };
+  return { onboarded: state.settings.onboardedAt !== null, tracks: TRACKS.map(summaryFor), blind75 };
 }
 
 /** A Period and the Commitment target it's judged against. */

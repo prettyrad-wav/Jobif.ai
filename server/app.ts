@@ -8,6 +8,7 @@ import express from "express";
 import { commitmentsRouter } from "./routes/commitments.ts";
 import { evaluationRouter } from "./routes/evaluation.ts";
 import { interviewPrepRouter } from "./routes/interviewPrep.ts";
+import { onboardingRouter } from "./routes/onboarding.ts";
 
 export interface AppOptions {
   /** The built dashboard to serve, if any (tests run without one). */
@@ -32,6 +33,7 @@ export function createApp(repoDir: string, { clientDir, now = () => new Date() }
   app.use("/api/evaluation", evaluationRouter);
   app.use("/api/commitments", commitmentsRouter);
   app.use("/api/interview-prep", interviewPrepRouter);
+  app.use("/api/onboarding", onboardingRouter);
 
   if (clientDir) {
     app.use(express.static(clientDir));
