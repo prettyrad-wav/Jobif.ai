@@ -9,8 +9,14 @@ export function repoDirOf(req: Request): string {
   return req.app.locals.repoDir;
 }
 
+/** The current time, from the clock given to `createApp`. */
+export function nowOf(req: Request): Date {
+  return req.app.locals.now();
+}
+
 /** Answers with a fresh Evaluation. Every change does this, so the dashboard can redraw straight away. */
 export async function sendEvaluation(req: Request, res: Response): Promise<void> {
-  const state = await readJobHuntState(repoDirOf(req));
-  res.json(evaluate(state, new Date()));
+  const now = nowOf(req);
+  const state = await readJobHuntState(repoDirOf(req), now);
+  res.json(evaluate(state, now));
 }

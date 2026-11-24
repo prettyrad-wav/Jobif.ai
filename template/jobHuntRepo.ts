@@ -4,9 +4,11 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Commitment, JobHuntState, SolvedProblem } from "../core/evaluate.ts";
+import { withCommitmentChange, type CommitmentChange } from "../core/commitments.ts";
+import type { JobHuntState, SolvedProblem } from "../core/evaluate.ts";
+import { localDate, weekContaining } from "../core/period.ts";
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 /** Each data file and the empty contents `jobif init` writes into it. */
 const DATA_FILES: Record<string, object> = {
@@ -84,8 +86,12 @@ export function isJobHuntRepo(dir: string): boolean {
   return existsSync(join(dir, "data"));
 }
 
-/** Reads every data file in the job-hunt repo at `dir`. */
-export async function readJobHuntState(dir: string): Promise<JobHuntState> {
+/**
+ * Reads every data file in the job-hunt repo at `dir`, first upgrading any saved by an older
+ * jobif. `now` is when this happens, which some upgrades need.
+ */
+export async function readJobHuntState(dir: string, now: Date): Promise<JobHuntState> {
+  await upgradeDataFiles(dir, now);
   // `any` switches type checking off for a value. JSON from disk has no type until we check
   // its schemaVersion, and each function in this file knows the shape of the files it touches.
   const files: Record<string, any> = {};
@@ -93,21 +99,22 @@ export async function readJobHuntState(dir: string): Promise<JobHuntState> {
     files[name] = await readDataFile(dir, name);
   }
   return {
-    settings: {
-      // `jobif init` saves this computer's time zone. Repos made before it did fall back to the current one.
-      timeZone: files["settings.json"].timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-    },
+    settings: { timeZone: timeZoneOf(files["settings.json"]) },
     commitments: files["commitments.json"].commitments,
     solvedProblems: files["interview-prep.json"].solvedProblems,
   };
 }
 
-/** Sets `commitment` as its Track's Commitment, replacing any earlier one. */
-export async function setCommitment(dir: string, commitment: Commitment): Promise<void> {
-  await updateDataFile(dir, "commitments.json", (file) => {
-    const others = file.commitments.filter((c: Commitment) => c.track !== commitment.track);
-    return { ...file, commitments: [...others, commitment] };
-  });
+/**
+ * Saves a change to a Track's Commitment, made at `now`. Core decides which Period it starts
+ * in, using the time zone in settings.json, so every Commitment the Track has had is kept.
+ */
+export async function changeCommitment(dir: string, change: CommitmentChange, now: Date): Promise<void> {
+  const { timeZone } = (await readJobHuntState(dir, now)).settings;
+  await updateDataFile(dir, "commitments.json", (file) => ({
+    ...file,
+    commitments: withCommitmentChange(file.commitments, change, localDate(now, timeZone)),
+  }));
 }
 
 /** Checks off a Blind 75 problem. Checking it off again keeps the original date. */
@@ -126,8 +133,61 @@ export async function removeSolvedProblem(dir: string, slug: string): Promise<vo
   }));
 }
 
+function timeZoneOf(settings: any): string {
+  // `jobif init` saves this computer's time zone. Repos made before it did fall back to the current one.
+  return settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+// Migrations: how each data file is upgraded from one schemaVersion to the next.
+// `MIGRATIONS[1]` turns a version 1 file into version 2, and so on. A repo several versions
+// behind runs each step in turn. Files a step doesn't list just get the new schemaVersion.
+
+/** What a migration may need to know besides the file itself. */
+interface MigrationContext {
+  timeZone: string;
+  now: Date;
+}
+
+type Migration = Partial<Record<string, (file: any, context: MigrationContext) => any>>;
+
+const MIGRATIONS: Record<number, Migration> = {
+  // Version 2 keeps every Commitment a Track has had, each starting on its `startsOn` date.
+  // Version 1 kept one weekly Commitment per Track with no start date, so it starts this week.
+  1: {
+    "commitments.json": (file, { timeZone, now }) => ({
+      ...file,
+      commitments: file.commitments.map((c: object) => ({
+        ...c,
+        startsOn: weekContaining(localDate(now, timeZone)).start,
+      })),
+    }),
+  },
+};
+
+/** Upgrades, and saves, every data file whose schemaVersion is older than this jobif's. */
+async function upgradeDataFiles(dir: string, now: Date): Promise<void> {
+  const timeZone = timeZoneOf(await readJson(dir, "settings.json"));
+  for (const name of Object.keys(DATA_FILES)) {
+    const { schemaVersion } = await readJson(dir, name);
+    if (schemaVersion >= SCHEMA_VERSION) continue;
+    // The check above is repeated inside the queued update: another request may have
+    // upgraded this file while this one waited its turn, and it mustn't be upgraded twice.
+    await queueUpdate(dir, name, readJson, (file) => {
+      while (file.schemaVersion < SCHEMA_VERSION) {
+        const migrate = MIGRATIONS[file.schemaVersion]?.[name] ?? ((same) => same);
+        file = { ...migrate(file, { timeZone, now }), schemaVersion: file.schemaVersion + 1 };
+      }
+      return file;
+    });
+  }
+}
+
+async function readJson(dir: string, name: string): Promise<any> {
+  return JSON.parse(await readFile(join(dir, "data", name), "utf8"));
+}
+
 async function readDataFile(dir: string, name: string): Promise<any> {
-  const json = JSON.parse(await readFile(join(dir, "data", name), "utf8"));
+  const json = await readJson(dir, name);
   if (json.schemaVersion !== SCHEMA_VERSION) {
     throw new Error(
       `data/${name} has schemaVersion ${json.schemaVersion}, but this version of jobif expects ${SCHEMA_VERSION}.`,
@@ -142,12 +202,22 @@ let pendingUpdates: Promise<unknown> = Promise.resolve();
 
 // `change: (file: any) => any` says `change` is a function that takes a file's JSON and returns the new JSON.
 function updateDataFile(dir: string, name: string, change: (file: any) => any): Promise<void> {
+  return queueUpdate(dir, name, readDataFile, change);
+}
+
+/** Like `updateDataFile`, but `read` decides how the file is read: upgrades skip the version check. */
+function queueUpdate(
+  dir: string,
+  name: string,
+  read: (dir: string, name: string) => Promise<any>,
+  change: (file: any) => any,
+): Promise<void> {
   const previous = pendingUpdates;
   const update = (async () => {
     // Wait for the update before this one, whether it succeeded or failed.
     await previous.catch(() => {});
     const path = join(dir, "data", name);
-    const updated = change(await readDataFile(dir, name));
+    const updated = change(await read(dir, name));
     // Write a temporary file, then rename it over the real one, so a crash mid-write
     // can never leave a half-written data file behind.
     await writeFile(`${path}.tmp`, JSON.stringify(updated, null, 2) + "\n");

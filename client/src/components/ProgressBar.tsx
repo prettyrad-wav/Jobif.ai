@@ -9,7 +9,7 @@ export function ProgressBar({ progress }: { progress: Progress }) {
         <div className="progress-fill" style={{ width: `${percent}%` }} />
       </div>
       <p className="progress-label">
-        {progress.done}/{progress.target} this week · <span className="in-progress">in progress</span>
+        {progress.done}/{progress.target} this {progress.period} · <span className="in-progress">in progress</span>
       </p>
     </div>
   );

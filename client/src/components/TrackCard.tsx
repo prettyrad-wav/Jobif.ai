@@ -3,6 +3,7 @@ import type { Track, TrackSummary } from "../../../core/evaluate.ts";
 import { COUNTED_TRACKS } from "../../../core/evaluate.ts";
 import { CommitmentForm } from "./CommitmentForm.tsx";
 import { ProgressBar } from "./ProgressBar.tsx";
+import { StreakFlame } from "./StreakFlame.tsx";
 
 const TRACK_NAMES: Record<Track, string> = {
   project: "Project",
@@ -25,11 +26,15 @@ export function TrackCard({
 
   return (
     <article className="track-card">
-      <h2>{TRACK_NAMES[summary.track]} Track</h2>
+      <header className="track-card-header">
+        <h2>{TRACK_NAMES[summary.track]} Track</h2>
+        {summary.streak && <StreakFlame streak={summary.streak} />}
+      </header>
       {summary.progress && <ProgressBar progress={summary.progress} />}
       {canSetCommitment && (
         <CommitmentForm
           current={summary.progress?.target ?? null}
+          upcoming={summary.upcomingCommitment}
           onSave={(target) => onSaveCommitment(summary.track, target)}
         />
       )}
