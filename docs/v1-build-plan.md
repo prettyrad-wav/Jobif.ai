@@ -6,7 +6,7 @@ Each slice is one GitHub issue under the spec, #1. The issue holds the full acce
 
 **Stack.** TypeScript throughout, React and Vite for the dashboard, Express for the local server and Vitest for tests. The package is called `jobif`, and your private job-hunt repo is `my-job-hunt`.
 
-**Data files.** `jobif init` creates every data file empty: `settings.json`, `commitments.json`, `milestones.json`, `events.json`, `contacts.json`, `conversations.json`, `job-leads.json`, `applications.json` and `interview-prep.json`. Every file has a `schemaVersion`. Each slice defines the contents of the files it uses. The server and the agent skills read and write the same files, so the format is shared by both.
+**Data files.** `jobif init` creates every data file empty: `settings.json`, `commitments.json`, `milestones.json`, `events.json`, `contacts.json`, `conversations.json`, `job-leads.json`, `applications.json`, `interview-prep.json` and `achievements.json`. Every file has a `schemaVersion`. Each slice defines the contents of the files it uses. The server and the agent skills read and write the same files, so the format is shared by both.
 
 **Tests.** Slices that add game rules write their `core` tests first, through `evaluate`. Slices that change what's saved add a server test against a temporary job-hunt repo.
 

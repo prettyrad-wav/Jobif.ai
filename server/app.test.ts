@@ -104,6 +104,57 @@ describe("server", () => {
     expect(file.solvedProblems.map((p: { slug: string }) => p.slug).sort()).toEqual([...slugs].sort());
   });
 
+  describe("Achievements", () => {
+    async function firstSolve(response: Response) {
+      const body = await response.json();
+      return body.achievements.find((a: { id: string }) => a.id === "firstSolve");
+    }
+
+    it("records First Solve when the first problem is checked off, and reports it new only once", async () => {
+      const checkOff = await send("PUT", "/api/interview-prep/solved/two-integer-sum");
+
+      expect(await firstSolve(checkOff)).toMatchObject({ earnedAt: "2026-11-25T12:00:00.000Z", isNew: true });
+      expect(await readDataFile("achievements.json")).toEqual({
+        schemaVersion: 2,
+        achievements: [{ id: "firstSolve", earnedAt: "2026-11-25T12:00:00.000Z" }],
+      });
+
+      now = new Date("2026-11-26T08:00:00Z");
+      const reload = await fetch(`${baseUrl}/api/evaluation`);
+      expect(await firstSolve(reload)).toMatchObject({ earnedAt: "2026-11-25T12:00:00.000Z", isNew: false });
+    });
+
+    it("keeps First Solve after the problem is unchecked", async () => {
+      await send("PUT", "/api/interview-prep/solved/two-integer-sum");
+
+      const uncheck = await send("DELETE", "/api/interview-prep/solved/two-integer-sum");
+
+      expect(await firstSolve(uncheck)).toMatchObject({ earnedAt: "2026-11-25T12:00:00.000Z", isNew: false });
+    });
+
+    it("records an Achievement once, even when it's earned by requests arriving at the same time", async () => {
+      await writeFile(
+        join(repoDir, "data", "interview-prep.json"),
+        JSON.stringify({ schemaVersion: 2, solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-24T09:00:00.000Z" }] }),
+      );
+
+      await Promise.all([1, 2, 3].map(() => fetch(`${baseUrl}/api/evaluation`)));
+
+      expect((await readDataFile("achievements.json")).achievements).toEqual([
+        { id: "firstSolve", earnedAt: "2026-11-25T12:00:00.000Z" },
+      ]);
+    });
+
+    it("creates achievements.json in a job-hunt repo made before it existed", async () => {
+      await rm(join(repoDir, "data", "achievements.json"));
+
+      const response = await fetch(`${baseUrl}/api/evaluation`);
+
+      expect(response.status).toBe(200);
+      expect(await readDataFile("achievements.json")).toEqual({ schemaVersion: 2, achievements: [] });
+    });
+  });
+
   /** Sets the job-hunt repo's time zone, so the fixed `now` falls on a known date. */
   async function setTimeZone(timeZone: string) {
     const path = join(repoDir, "data", "settings.json");
@@ -349,7 +400,8 @@ describe("server", () => {
     }
 
     it("upgrades schemaVersion 1, starting each Commitment in the current Period", async () => {
-      // Slice 1 saved Commitments without `startsOn`.
+      // Slice 1 saved Commitments without `startsOn`, and had no achievements.json.
+      await rm(join(repoDir, "data", "achievements.json"));
       await writeOldDataFile("settings.json", { schemaVersion: 1, timeZone: "UTC" });
       await writeOldDataFile("commitments.json", {
         schemaVersion: 1,

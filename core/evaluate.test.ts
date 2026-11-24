@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 // `type JobHuntState` inside the braces imports just that name as a type, next to the normal `evaluate` import.
 import { evaluate, type JobHuntState } from "./evaluate.ts";
+import { addDays } from "./period.ts";
 
 // `Partial<JobHuntState>` is a JobHuntState where every field is optional, so a test passes only what it cares about.
 function jobHunt(overrides: Partial<JobHuntState> = {}): JobHuntState {
@@ -8,8 +9,14 @@ function jobHunt(overrides: Partial<JobHuntState> = {}): JobHuntState {
     settings: { timeZone: "UTC", onboardedAt: null },
     commitments: [],
     solvedProblems: [],
+    achievements: [],
     ...overrides,
   };
+}
+
+/** The Achievement with `id`, as `evaluate` reports it at `now`. */
+function achievement(state: JobHuntState, now: string, id: string) {
+  return evaluate(state, new Date(now)).achievements.find((a) => a.id === id)!;
 }
 
 function interviewPrep(state: JobHuntState, now: string) {
@@ -356,6 +363,108 @@ describe("evaluate", () => {
       // Still 28 February in New York: February isn't judged yet.
       expect(interviewPrep(state, "2027-03-01T04:45:00Z").streak).toEqual({ count: 0, freezes: 0 });
     });
+
+    describe("Streak Achievements", () => {
+      // Thursday 26 November 2026: the week of 23 Nov and the month of November are in progress.
+      const now = "2026-11-26T12:00:00Z";
+
+      /** A weekly Commitment of 1 met in each of the `n` weeks before this one. */
+      function weeksMet(n: number) {
+        const firstMonday = addDays("2026-11-23", -7 * n);
+        const mondays = Array.from({ length: n }, (_, i) => addDays(firstMonday, 7 * i));
+        return jobHunt({ commitments: [weekly(1, firstMonday)], solvedProblems: solvesOn(...mondays) });
+      }
+
+      /** A monthly Commitment of 1 met in each of the `n` months before this one. */
+      function monthsMet(n: number) {
+        // Month 10 is November, since Date.UTC counts months from 0; day 2 is the 2nd of each month.
+        const seconds = Array.from({ length: n }, (_, i) => new Date(Date.UTC(2026, 10 - n + i, 2)).toISOString().slice(0, 10));
+        const firstMonth = `${seconds[0].slice(0, 7)}-01`;
+        return jobHunt({
+          commitments: [{ track: "interviewPrep", target: 1, period: "month", startsOn: firstMonth }],
+          solvedProblems: solvesOn(...seconds),
+        });
+      }
+
+      // `it.each` runs the same test once per row, filling in the name from each row's values.
+      it.each([
+        { id: "onFire", periods: "weekly", needed: 4, met: weeksMet },
+        { id: "unstoppable", periods: "weekly", needed: 8, met: weeksMet },
+        { id: "habitFormed", periods: "weekly", needed: 16, met: weeksMet },
+        { id: "onFire", periods: "monthly", needed: 2, met: monthsMet },
+        { id: "unstoppable", periods: "monthly", needed: 4, met: monthsMet },
+        { id: "habitFormed", periods: "monthly", needed: 6, met: monthsMet },
+      ])("earns $id at $needed $periods Periods in a row, not one fewer", ({ id, needed, met }) => {
+        expect(achievement(met(needed - 1), now, id).earnedAt).toBeNull();
+        expect(achievement(met(needed), now, id).isNew).toBe(true);
+      });
+
+      it("needs fewer monthly Periods than weekly ones: 2 months earn On Fire, 2 weeks don't", () => {
+        expect(achievement(weeksMet(2), now, "onFire").earnedAt).toBeNull();
+        expect(achievement(monthsMet(2), now, "onFire").isNew).toBe(true);
+      });
+
+      it("names the Streak Achievements", () => {
+        const names = evaluate(jobHunt(), new Date(now)).achievements.map((a) => a.name);
+
+        expect(names).toEqual(expect.arrayContaining(["On Fire", "Unstoppable", "Habit Formed", "Insured"]));
+      });
+
+      it("earns a Streak Achievement once the Streak reaches it, even if the Streak has since reset", () => {
+        const state = jobHunt({
+          commitments: [weekly(1, "2026-10-05")],
+          // Four weeks met (5 Oct to 26 Oct) earn a Freeze; 2 Nov uses it, 9 Nov resets the Streak.
+          solvedProblems: solvesOn("2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26"),
+        });
+
+        expect(interviewPrep(state, now).streak).toEqual({ count: 0, freezes: 0 });
+        expect(achievement(state, now, "onFire").isNew).toBe(true);
+      });
+
+      it("counts a Streak kept alive by a Streak Freeze toward the thresholds", () => {
+        const state = jobHunt({
+          commitments: [weekly(1, "2026-09-28")],
+          solvedProblems: solvesOn(
+            "2026-09-28", "2026-10-05", "2026-10-12", "2026-10-19", // 4 met: Freeze earned
+            // week of 26 Oct missed: the Freeze keeps the Streak at 4
+            "2026-11-02", "2026-11-09", "2026-11-16", // 3 more met: Streak of 7
+          ),
+        });
+
+        expect(achievement(state, now, "unstoppable").earnedAt).toBeNull();
+        expect(achievement(state, now, "onFire").isNew).toBe(true);
+      });
+
+      it("judges each Period against its own kind's threshold after switching from weekly to monthly", () => {
+        const state = jobHunt({
+          commitments: [
+            weekly(1, "2026-08-31"),
+            { track: "interviewPrep", target: 1, period: "month", startsOn: "2026-10-01" },
+          ],
+          // Weeks of 31 Aug, 7, 14 and 21 Sep met (the week of 28 Sep straddles the switch and
+          // isn't judged), then October met: a Streak of 5, judged monthly at the end. 5 isn't
+          // 8 weekly Periods, but it is past the monthly 4.
+          solvedProblems: solvesOn("2026-08-31", "2026-09-07", "2026-09-14", "2026-09-21", "2026-10-02"),
+        });
+
+        expect(interviewPrep(state, now).streak).toEqual({ count: 5, freezes: 1 });
+        expect(achievement(state, now, "unstoppable").isNew).toBe(true);
+      });
+
+      it("earns Insured with the first Streak Freeze, not before", () => {
+        expect(achievement(weeksMet(3), now, "insured").earnedAt).toBeNull();
+        expect(achievement(weeksMet(4), now, "insured").isNew).toBe(true);
+        expect(achievement(monthsMet(4), now, "insured").isNew).toBe(true);
+      });
+
+      it("doesn't judge the current Period toward a Streak Achievement", () => {
+        // Three weeks met, plus this week already met but not yet ended.
+        const state = weeksMet(3);
+        state.solvedProblems.push({ slug: "this-week", solvedAt: "2026-11-24T12:00:00Z" });
+
+        expect(achievement(state, now, "onFire").earnedAt).toBeNull();
+      });
+    });
   });
 
   describe("Blind 75 checklist", () => {
@@ -406,6 +515,95 @@ describe("evaluate", () => {
       const problems = evaluate(state, now).blind75.categories.flatMap((c) => c.problems);
       expect(problems.find((p) => p.slug === "two-integer-sum")?.solvedAt).toBe("2026-11-23T09:00:00Z");
       expect(problems.filter((p) => p.solvedAt !== null)).toHaveLength(1);
+    });
+  });
+
+  describe("Achievements", () => {
+    const now = "2026-11-26T12:00:00Z";
+
+    it("hasn't earned First Solve before any problem is checked off", () => {
+      expect(achievement(jobHunt(), now, "firstSolve")).toMatchObject({
+        name: "First Solve",
+        earnedAt: null,
+        isNew: false,
+      });
+    });
+
+    it("newly earns First Solve when the first problem is checked off", () => {
+      const state = jobHunt({ solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-25T09:00:00Z" }] });
+
+      expect(achievement(state, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-26T12:00:00.000Z", isNew: true });
+    });
+
+    it("lists the Interview Prep Achievements under their Track and the Streak ones under no Track", () => {
+      const achievements = evaluate(jobHunt(), new Date(now)).achievements;
+      const trackOf = (id: string) => achievements.find((a) => a.id === id)?.track;
+
+      expect(achievements).toHaveLength(25); // First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
+      expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "blind75"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
+      expect(["onFire", "unstoppable", "habitFormed", "insured"].map(trackOf)).toEqual(Array(4).fill(null));
+    });
+
+    it("keeps a recorded Achievement earned, and no longer new, even after its problem is unchecked", () => {
+      const recorded = [{ id: "firstSolve", earnedAt: "2026-11-25T09:00:05.000Z" }];
+
+      const stillSolved = jobHunt({
+        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-25T09:00:00Z" }],
+        achievements: recorded,
+      });
+      expect(achievement(stillSolved, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-25T09:00:05.000Z", isNew: false });
+
+      const unchecked = jobHunt({ achievements: recorded });
+      expect(achievement(unchecked, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-25T09:00:05.000Z", isNew: false });
+    });
+
+    describe("Blind 75 progress", () => {
+      /** Checks off the given problems, all solved the day before `now`. */
+      function solved(...slugs: string[]) {
+        return jobHunt({ solvedProblems: slugs.map((slug) => ({ slug, solvedAt: "2026-11-25T09:00:00Z" })) });
+      }
+
+      const twoPointers = ["is-palindrome", "three-integer-sum", "max-water-container"];
+
+      it("earns Category Cleared for a category only once every problem in it is done", () => {
+        expect(achievement(solved("is-palindrome", "three-integer-sum"), now, "categoryCleared:two-pointers")).toMatchObject({
+          name: "Category Cleared: Two Pointers",
+          earnedAt: null,
+        });
+
+        const state = solved(...twoPointers);
+        expect(achievement(state, now, "categoryCleared:two-pointers").isNew).toBe(true);
+        // Clearing one category doesn't clear another.
+        expect(achievement(state, now, "categoryCleared:sliding-window").earnedAt).toBeNull();
+      });
+
+      it("has a separate Category Cleared for each of the 18 Blind 75 categories", () => {
+        const ids = evaluate(jobHunt(), new Date(now)).achievements.map((a) => a.id).filter((id) => id.startsWith("categoryCleared:"));
+
+        expect(ids).toHaveLength(18);
+        expect(ids).toContain("categoryCleared:arrays-and-hashing");
+        expect(ids).toContain("categoryCleared:heap-priority-queue");
+        expect(ids).toContain("categoryCleared:1-d-dynamic-programming");
+      });
+
+      // Every Blind 75 slug, in checklist order, from the checklist `evaluate` returns.
+      const allSlugs = evaluate(jobHunt(), new Date(now)).blind75.categories.flatMap((c) => c.problems.map((p) => p.slug));
+
+      it("earns Halfway There at 38 of the 75 problems, not 37", () => {
+        expect(achievement(solved(...allSlugs.slice(0, 37)), now, "halfwayThere").earnedAt).toBeNull();
+        expect(achievement(solved(...allSlugs.slice(0, 38)), now, "halfwayThere").isNew).toBe(true);
+      });
+
+      it("earns Blind 75 only when all 75 are done", () => {
+        expect(achievement(solved(...allSlugs.slice(0, 74)), now, "blind75").earnedAt).toBeNull();
+        expect(achievement(solved(...allSlugs), now, "blind75").isNew).toBe(true);
+      });
+
+      it("counts only problems on the Blind 75 list", () => {
+        const state = solved(...allSlugs.slice(0, 37), "not-a-blind-75-problem");
+
+        expect(achievement(state, now, "halfwayThere").earnedAt).toBeNull();
+      });
     });
   });
 });

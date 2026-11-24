@@ -1,0 +1,151 @@
+// Achievements: permanent awards, each one separate, with no levels. The full list and
+// triggers are in docs/achievements.md; this slice has the Interview Prep and Streak ones.
+
+import { BLIND_75 } from "./blind75.ts";
+import type { PeriodKind } from "./period.ts";
+import type { Track } from "./tracks.ts";
+
+/** An Achievement the job-hunt repo has recorded as earned. Once recorded it stays earned. */
+export interface EarnedAchievement {
+  id: string;
+  /** When it was first earned, as an ISO timestamp. */
+  earnedAt: string;
+}
+
+/** What an Achievement is, before asking whether it's been earned. */
+interface AchievementDefinition {
+  /** Stable across versions, because the job-hunt repo saves it. */
+  id: string;
+  name: string;
+  /** What earns it, in the job seeker's words. */
+  description: string;
+  /** The Track it belongs to, or null for a Streak Achievement, which any Track can earn. */
+  track: Track | null;
+}
+
+/**
+ * An Achievement and whether it's earned, as the dashboard shows it.
+ * `extends` on an interface copies in every field of the one it extends, then adds these.
+ */
+export interface AchievementStatus extends AchievementDefinition {
+  /** When it was earned, or null if it hasn't been. */
+  earnedAt: string | null;
+  /** True only the first time it's reported earned, so the unlock animation plays once. */
+  isNew: boolean;
+}
+
+/** The Streak facts the Streak Achievements are checked against, across every Track's history. */
+export interface StreakRecords {
+  /**
+   * The longest Streak reached at the end of a weekly Period, and at the end of a monthly one.
+   * `Record<PeriodKind, number>` is an object with a number for each kind: { week, month }.
+   */
+  longestStreak: Record<PeriodKind, number>;
+  /** Whether any Track has ever earned a Streak Freeze. */
+  earnedFreeze: boolean;
+}
+
+/** What the triggers are checked against. `evaluate` works these facts out from the job hunt. */
+export interface AchievementFacts extends StreakRecords {
+  /** The slugs of the Blind 75 problems checked off. A `ReadonlySet` is a Set that can't be changed. */
+  solved: ReadonlySet<string>;
+}
+
+const BLIND_75_SIZE = BLIND_75.reduce((total, category) => total + category.problems.length, 0);
+
+/** Halfway through the Blind 75, rounded up: 38 of 75. */
+const HALFWAY = Math.ceil(BLIND_75_SIZE / 2);
+
+/**
+ * An Achievement and its trigger. `&` combines two types: this has every field of both.
+ * `isEarned` is a function from the facts to whether the trigger holds.
+ */
+type Achievement = AchievementDefinition & { isEarned: (facts: AchievementFacts) => boolean };
+
+/** Every Achievement, in the order the dashboard shows them. */
+const ACHIEVEMENTS: readonly Achievement[] = [
+  {
+    id: "firstSolve",
+    name: "First Solve",
+    description: "Check off your first Blind 75 problem.",
+    track: "interviewPrep",
+    isEarned: (facts) => facts.solved.size >= 1,
+  },
+  // `(category): Achievement =>` names the type the arrow function returns, so TypeScript checks each one.
+  ...BLIND_75.map(
+    (category): Achievement => ({
+      id: `categoryCleared:${slugify(category.name)}`,
+      name: `Category Cleared: ${category.name}`,
+      description: `Solve every ${category.name} problem in the Blind 75.`,
+      track: "interviewPrep",
+      isEarned: (facts) => category.problems.every((p) => facts.solved.has(p.slug)),
+    }),
+  ),
+  {
+    id: "halfwayThere",
+    name: "Halfway There",
+    description: `Solve ${HALFWAY} of the ${BLIND_75_SIZE} Blind 75 problems.`,
+    track: "interviewPrep",
+    isEarned: (facts) => facts.solved.size >= HALFWAY,
+  },
+  {
+    id: "blind75",
+    name: "Blind 75",
+    description: `Solve all ${BLIND_75_SIZE} Blind 75 problems.`,
+    track: "interviewPrep",
+    isEarned: (facts) => facts.solved.size >= BLIND_75_SIZE,
+  },
+  streakAchievement("onFire", "On Fire", { week: 4, month: 2 }),
+  streakAchievement("unstoppable", "Unstoppable", { week: 8, month: 4 }),
+  streakAchievement("habitFormed", "Habit Formed", { week: 16, month: 6 }),
+  {
+    id: "insured",
+    name: "Insured",
+    description: "Earn your first Streak Freeze.",
+    track: null,
+    isEarned: (facts) => facts.earnedFreeze,
+  },
+];
+
+/**
+ * A Streak Achievement, earned when any Track's Streak reaches `needed` Periods in a row.
+ * Monthly Periods need fewer, so a monthly Commitment can earn it in a realistic time.
+ */
+function streakAchievement(id: string, name: string, needed: Record<PeriodKind, number>): Achievement {
+  return {
+    id,
+    name,
+    description: `Keep a Streak going for ${needed.week} weekly or ${needed.month} monthly Periods in a row.`,
+    track: null,
+    isEarned: (facts) => facts.longestStreak.week >= needed.week || facts.longestStreak.month >= needed.month,
+  };
+}
+
+/**
+ * Every Achievement and whether it's earned. One already in `recorded` keeps its date, even if
+ * its trigger no longer holds (say a problem was unchecked). One whose trigger holds but isn't
+ * recorded yet is newly earned at `now`.
+ */
+export function achievementStatuses(
+  facts: AchievementFacts,
+  recorded: EarnedAchievement[],
+  now: Date,
+): AchievementStatus[] {
+  const recordedAt = new Map(recorded.map((a) => [a.id, a.earnedAt]));
+  // `{ isEarned, ...definition }` takes `isEarned` out and gathers every other field into `definition`.
+  return ACHIEVEMENTS.map(({ isEarned, ...definition }) => {
+    const earnedBefore = recordedAt.get(definition.id);
+    if (earnedBefore) return { ...definition, earnedAt: earnedBefore, isNew: false };
+    if (isEarned(facts)) return { ...definition, earnedAt: now.toISOString(), isNew: true };
+    return { ...definition, earnedAt: null, isNew: false };
+  });
+}
+
+/** A category name as an id: "Heap / Priority Queue" becomes "heap-priority-queue". */
+function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .replaceAll("&", "and")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}

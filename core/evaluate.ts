@@ -2,7 +2,13 @@
 // The server, the dashboard and (later) the Nudge Action all call `evaluate`,
 // so they always agree on Streaks, progress and Achievements.
 
-import { BLIND_75, neetCodeUrl } from "./blind75.ts";
+import {
+  achievementStatuses,
+  type AchievementStatus,
+  type EarnedAchievement,
+  type StreakRecords,
+} from "./achievements.ts";
+import { BLIND_75, isBlind75Problem, neetCodeUrl } from "./blind75.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
 import {
   isInPeriod,
@@ -35,6 +41,8 @@ export interface JobHuntState {
   settings: Settings;
   commitments: Commitment[];
   solvedProblems: SolvedProblem[];
+  /** The Achievements recorded as earned so far. */
+  achievements: EarnedAchievement[];
 }
 
 /** How far the job seeker is through their Commitment in the current Period. */
@@ -95,16 +103,22 @@ export interface Evaluation {
   blind75: {
     categories: ChecklistCategory[];
   };
+  /** Every Achievement in this version, earned or not, in trophy-shelf order. */
+  achievements: AchievementStatus[];
 }
 
 export function evaluate(state: JobHuntState, now: Date): Evaluation {
   const { timeZone } = state.settings;
   const today = localDate(now, timeZone);
 
-  function summaryFor(track: Track): TrackSummary {
+  /** A Track's summary, plus its Streak records for the Streak Achievements (null with no Streak). */
+  function summaryFor(track: Track): { summary: TrackSummary; records: StreakRecords | null } {
     const history = commitmentHistory(state.commitments, track);
     if (history.length === 0) {
-      return { track, commitment: null, progress: null, streak: null, upcomingCommitment: null };
+      return {
+        summary: { track, commitment: null, progress: null, streak: null, upcomingCommitment: null },
+        records: null,
+      };
     }
 
     // Falls back to the first Commitment only if the clock has gone back before it started.
@@ -117,7 +131,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     // A Track that doesn't count its actions yet shows its Commitment, but no progress or Streak:
     // with nothing counted, every Period would look missed.
     if (!COUNTED_TRACKS.includes(track)) {
-      return { track, commitment: current, progress: null, streak: null, upcomingCommitment };
+      return { summary: { track, commitment: current, progress: null, streak: null, upcomingCommitment }, records: null };
     }
 
     const dates = actionDates(state, track, timeZone);
@@ -132,23 +146,8 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       status: "inProgress",
     };
 
-    let count = 0;
-    let freezes = 0;
-    let metInARow = 0;
-    for (const { period, target } of endedPeriods(history, today)) {
-      if (doneIn(period) >= target) {
-        count++;
-        metInARow++;
-        if (metInARow % PERIODS_PER_FREEZE === 0) freezes = Math.min(MAX_FREEZES, freezes + 1);
-      } else {
-        // A missed Period breaks the run toward the next Freeze, even when a Freeze saves the Streak.
-        metInARow = 0;
-        if (freezes > 0) freezes--;
-        else count = 0;
-      }
-    }
-
-    return { track, commitment: current, progress, streak: { count, freezes }, upcomingCommitment };
+    const { streak, records } = judgeStreak(endedPeriods(history, today), doneIn);
+    return { summary: { track, commitment: current, progress, streak, upcomingCommitment }, records };
   }
 
   const solvedAt = new Map(state.solvedProblems.map((p) => [p.slug, p.solvedAt]));
@@ -164,12 +163,62 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     })),
   };
 
-  return { onboarded: state.settings.onboardedAt !== null, tracks: TRACKS.map(summaryFor), blind75 };
+  const summaries = TRACKS.map(summaryFor);
+  const tracks = summaries.map((s) => s.summary);
+  // The Streak Achievements count a Streak on any Track, so the records are combined across them.
+  // `flatMap` with `[]` for a null drops the Tracks that have no Streak.
+  const allRecords = summaries.flatMap((s) => (s.records ? [s.records] : []));
+  const streakRecords: StreakRecords = {
+    longestStreak: {
+      week: Math.max(0, ...allRecords.map((r) => r.longestStreak.week)),
+      month: Math.max(0, ...allRecords.map((r) => r.longestStreak.month)),
+    },
+    earnedFreeze: allRecords.some((r) => r.earnedFreeze),
+  };
+  const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isBlind75Problem));
+  const achievements = achievementStatuses({ solved, ...streakRecords }, state.achievements, now);
+
+  return { onboarded: state.settings.onboardedAt !== null, tracks, blind75, achievements };
+}
+
+/**
+ * Walks every ended Period in order to find the Streak and the Streak Freezes banked now. Along
+ * the way it notes the longest the Streak ever got and whether a Freeze was ever earned, which
+ * the Streak Achievements need even after the Streak has reset.
+ */
+function judgeStreak(
+  periods: JudgedPeriod[],
+  doneIn: (period: Period) => number,
+): { streak: Streak; records: StreakRecords } {
+  let count = 0;
+  let freezes = 0;
+  let metInARow = 0;
+  const records: StreakRecords = { longestStreak: { week: 0, month: 0 }, earnedFreeze: false };
+  for (const { period, kind, target } of periods) {
+    if (doneIn(period) >= target) {
+      count++;
+      metInARow++;
+      if (metInARow % PERIODS_PER_FREEZE === 0) {
+        freezes = Math.min(MAX_FREEZES, freezes + 1);
+        records.earnedFreeze = true;
+      }
+      // Each length is noted against the kind of Period that reached it, because weekly and
+      // monthly Streaks earn the same Achievement at different lengths.
+      records.longestStreak[kind] = Math.max(records.longestStreak[kind], count);
+    } else {
+      // A missed Period breaks the run toward the next Freeze, even when a Freeze saves the Streak.
+      metInARow = 0;
+      if (freezes > 0) freezes--;
+      else count = 0;
+    }
+  }
+  return { streak: { count, freezes }, records };
 }
 
 /** A Period and the Commitment target it's judged against. */
 interface JudgedPeriod {
   period: Period;
+  kind: PeriodKind;
   target: number;
 }
 
@@ -184,7 +233,7 @@ function endedPeriods(history: Commitment[], today: LocalDate): JudgedPeriod[] {
     const nextStartsOn = history[i + 1]?.startsOn;
     let period = periodContaining(commitment.startsOn, commitment.period);
     while (period.end < today && (nextStartsOn === undefined || period.end < nextStartsOn)) {
-      result.push({ period, target: commitment.target });
+      result.push({ period, kind: commitment.period, target: commitment.target });
       period = nextPeriod(period, commitment.period);
     }
   });
