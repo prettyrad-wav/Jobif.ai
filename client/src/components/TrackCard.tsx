@@ -1,20 +1,20 @@
-import type { Track, TrackSummary } from "../../../core/evaluate.ts";
+import type { CommitmentChange } from "../../../core/commitments.ts";
+import type { TrackSummary } from "../../../core/evaluate.ts";
 // A plain `import` (not `import type`) because these are values, but they're only small lookups.
-import { COUNTED_TRACKS, TRACK_NAMES } from "../../../core/evaluate.ts";
-import type { PeriodKind } from "../../../core/period.ts";
+import { COUNTED_TRACKS, TRACK_NAMES } from "../../../core/tracks.ts";
 import { CommitmentForm } from "./CommitmentForm.tsx";
 import { ProgressBar } from "./ProgressBar.tsx";
 import { StreakFlame } from "./StreakFlame.tsx";
 
 // `{ summary: TrackSummary; ... }` describes the props this component takes.
-// `(track: Track, target: number, period: PeriodKind) => void` is the type of a function that
-// takes those three arguments and returns nothing.
+// `(change: CommitmentChange) => void` is the type of a function that takes a Commitment change
+// and returns nothing.
 export function TrackCard({
   summary,
   onSaveCommitment,
 }: {
   summary: TrackSummary;
-  onSaveCommitment: (track: Track, target: number, period: PeriodKind) => void;
+  onSaveCommitment: (change: CommitmentChange) => void;
 }) {
   const { track, commitment, progress, streak, upcomingCommitment } = summary;
 
@@ -34,7 +34,7 @@ export function TrackCard({
         track={track}
         current={commitment}
         upcoming={upcomingCommitment}
-        onSave={(target, period) => onSaveCommitment(track, target, period)}
+        onSave={(target, period) => onSaveCommitment({ track, target, period })}
       />
     </article>
   );

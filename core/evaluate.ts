@@ -3,73 +3,17 @@
 // so they always agree on Streaks, progress and Achievements.
 
 import { BLIND_75, neetCodeUrl } from "./blind75.ts";
-import { commitmentHistory, currentCommitment } from "./commitments.ts";
+import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
 import {
   isInPeriod,
   localDate,
   nextPeriod,
-  PERIOD_KINDS,
   periodContaining,
   type LocalDate,
   type Period,
   type PeriodKind,
 } from "./period.ts";
-
-export type Track = "project" | "networking" | "application" | "interviewPrep";
-
-export const TRACKS: readonly Track[] = [
-  "project",
-  "networking",
-  "application",
-  "interviewPrep",
-];
-
-/** Each Track's name as the job seeker sees it, without the word "Track". */
-export const TRACK_NAMES: Record<Track, string> = {
-  project: "Project",
-  networking: "Networking",
-  application: "Application",
-  interviewPrep: "Interview Prep",
-};
-
-/** What each Track's Commitment counts, as in "4 Push-days per week". */
-export const TRACK_ACTIONS: Record<Track, string> = {
-  project: "Push-days",
-  networking: "Events or Conversations",
-  application: "applications",
-  interviewPrep: "problems",
-};
-
-/** The Tracks whose actions are counted so far. The others join in their own slices. */
-export const COUNTED_TRACKS: readonly Track[] = ["interviewPrep"];
-
-/**
- * Checks a Commitment's target and Period, which come from the dashboard as untrusted JSON.
- * Returns the problem to show the job seeker, or null if the Commitment is fine.
- */
-export function commitmentError(track: Track, target: unknown, period: unknown): string | null {
-  // `target` is `unknown`, so TypeScript won't compare it with 1. Once Number.isInteger
-  // passes it's certainly a number, which `as number` tells TypeScript.
-  if (!Number.isInteger(target) || (target as number) < 1) {
-    return `The ${TRACK_NAMES[track]} Track's Commitment must be a whole number of at least 1.`;
-  }
-  if (!PERIOD_KINDS.includes(period as PeriodKind)) {
-    return `The ${TRACK_NAMES[track]} Track's Period must be a week or a month.`;
-  }
-  return null;
-}
-
-/**
- * A user-set target number of actions per Period on a Track. A Track keeps every Commitment
- * it has had: each one applies from `startsOn` until the next one takes over.
- */
-export interface Commitment {
-  track: Track;
-  target: number;
-  period: PeriodKind;
-  /** The first day of the first Period this Commitment applies to. */
-  startsOn: LocalDate;
-}
+import { COUNTED_TRACKS, TRACKS, type Track } from "./tracks.ts";
 
 /** A Blind 75 problem the job seeker checked off. */
 export interface SolvedProblem {

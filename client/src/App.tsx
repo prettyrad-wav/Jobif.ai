@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Evaluation } from "../../core/evaluate.ts";
-import { requestEvaluation } from "./api.ts";
+import { getEvaluation } from "./api.ts";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
 import { OnboardingPage } from "./pages/OnboardingPage.tsx";
 
@@ -9,10 +9,13 @@ export function App() {
   const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  /** Sends a request and shows the Evaluation the server answers with, or the error. */
-  async function request(method: string, path: string, body?: unknown) {
+  /**
+   * Runs a request from api.ts and shows the Evaluation the server answers with, or the error.
+   * `() => Promise<Evaluation>` is the type of a function that takes nothing and returns that promise.
+   */
+  async function update(request: () => Promise<Evaluation>) {
     try {
-      setEvaluation(await requestEvaluation(method, path, body));
+      setEvaluation(await request());
       setError(null);
     } catch (e) {
       // TypeScript types `e` as `unknown`, because JavaScript can throw any value, not only Errors.
@@ -21,7 +24,7 @@ export function App() {
   }
 
   useEffect(() => {
-    void request("GET", "/api/evaluation");
+    void update(getEvaluation);
   }, []);
 
   return (
@@ -31,7 +34,7 @@ export function App() {
       {!evaluation && !error && <p>Loading…</p>}
       {/* Onboarding comes first on a new job hunt; once it's done, the dashboard shows instead. */}
       {evaluation && !evaluation.onboarded && <OnboardingPage evaluation={evaluation} onDone={setEvaluation} />}
-      {evaluation?.onboarded && <DashboardPage evaluation={evaluation} request={request} />}
+      {evaluation?.onboarded && <DashboardPage evaluation={evaluation} update={update} />}
     </main>
   );
 }

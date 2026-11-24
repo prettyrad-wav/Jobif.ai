@@ -1,14 +1,44 @@
-// Changing a Commitment. A change never touches the current Period: it's saved with the
-// Period it takes effect from, which is always the next one. Otherwise lowering a target on
+// Commitments, and changing them. A change never touches the current Period: it's saved with
+// the Period it takes effect from, which is always the next one. Otherwise lowering a target on
 // Sunday night would turn a missed week into a met one.
 
-import type { Commitment, Track } from "./evaluate.ts";
-import { addDays, nextPeriod, periodContaining, type LocalDate, type PeriodKind } from "./period.ts";
+import { addDays, nextPeriod, PERIOD_KINDS, periodContaining, type LocalDate, type PeriodKind } from "./period.ts";
+import { TRACK_NAMES, type Track } from "./tracks.ts";
 
+/**
+ * A user-set target number of actions per Period on a Track. A Track keeps every Commitment
+ * it has had: each one applies from `startsOn` until the next one takes over.
+ */
+export interface Commitment {
+  track: Track;
+  target: number;
+  period: PeriodKind;
+  /** The first day of the first Period this Commitment applies to. */
+  startsOn: LocalDate;
+}
+
+/** A Commitment the job seeker asks for. Core works out its `startsOn` when it's saved. */
 export interface CommitmentChange {
   track: Track;
   target: number;
   period: PeriodKind;
+}
+
+/**
+ * Checks a Commitment's target and Period, which come from the dashboard as untrusted JSON.
+ * Returns the problem to show the job seeker, or null if the Commitment is fine.
+ * The values come in loose, as `unknown`, because checking them is this function's job.
+ */
+export function commitmentError(track: Track, target: unknown, period: unknown): string | null {
+  // `target` is `unknown`, so TypeScript won't compare it with 1. Once Number.isInteger
+  // passes it's certainly a number, which `as number` tells TypeScript.
+  if (!Number.isInteger(target) || (target as number) < 1) {
+    return `The ${TRACK_NAMES[track]} Track's Commitment must be a whole number of at least 1.`;
+  }
+  if (!PERIOD_KINDS.includes(period as PeriodKind)) {
+    return `The ${TRACK_NAMES[track]} Track's Period must be a week or a month.`;
+  }
+  return null;
 }
 
 /**

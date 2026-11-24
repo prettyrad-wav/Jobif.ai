@@ -2,9 +2,9 @@
 // `parseOnboarding` checks the form the dashboard sends and turns it into plain data
 // the server can save. It's pure, like the rest of core: no files, no network.
 
-import type { CommitmentChange } from "./commitments.ts";
-import { commitmentError, TRACK_NAMES, TRACKS, type Track } from "./evaluate.ts";
+import { commitmentError, type CommitmentChange } from "./commitments.ts";
 import { isLocalDate, type LocalDate } from "./period.ts";
+import { TRACK_NAMES, TRACKS, type Track } from "./tracks.ts";
 
 /** A GitHub repo, such as { owner: "prettyrad-wav", name: "fair-schedule" }. */
 export interface RepoRef {

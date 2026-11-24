@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
-import type { Evaluation, PeriodKind, Track } from "../../../core/evaluate.ts";
-import { TRACK_NAMES, TRACKS } from "../../../core/evaluate.ts";
+import type { Evaluation } from "../../../core/evaluate.ts";
 import type { RemotePreference } from "../../../core/onboarding.ts";
-import { ApiError, requestEvaluation } from "../api.ts";
+import type { PeriodKind } from "../../../core/period.ts";
+import { TRACK_NAMES, TRACKS, type Track } from "../../../core/tracks.ts";
+import { ApiError, completeOnboarding } from "../api.ts";
 import { CommitmentInputs } from "../components/CommitmentInputs.tsx";
 import { GitHubTokenHelp } from "../components/GitHubTokenHelp.tsx";
 import { PivotCheckpointField } from "../components/PivotCheckpointField.tsx";
@@ -43,8 +44,10 @@ export function OnboardingPage({
   // The function form of useState runs once, on the first render, to work out the starting value.
   const [commitments, setCommitments] = useState(() => {
     const starting = { ...DEFAULT_COMMITMENTS };
-    for (const { commitment } of evaluation.tracks) {
-      if (commitment) starting[commitment.track] = { target: String(commitment.target), period: commitment.period };
+    for (const { track, commitment, upcomingCommitment } of evaluation.tracks) {
+      // The latest saved Commitment: a change waiting for the next Period, otherwise the current one.
+      const latest = upcomingCommitment ?? commitment;
+      if (latest) starting[track] = { target: String(latest.target), period: latest.period };
     }
     return starting;
   });
@@ -58,7 +61,7 @@ export function OnboardingPage({
     e.preventDefault();
     setSaving(true);
     try {
-      const evaluation = await requestEvaluation("POST", "/api/onboarding", {
+      const evaluation = await completeOnboarding({
         projectRepo: hasProject ? projectRepo : null,
         githubToken: hasProject ? githubToken : null,
         milestones: { mvp, firstUser, pivotCheckpoint: pivotCheckpoint || null },

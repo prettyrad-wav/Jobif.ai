@@ -1,5 +1,5 @@
-import type { PeriodKind, Track } from "../../../core/evaluate.ts";
-import { TRACK_ACTIONS } from "../../../core/evaluate.ts";
+import type { PeriodKind } from "../../../core/period.ts";
+import { TRACK_ACTIONS, type Track } from "../../../core/tracks.ts";
 
 /**
  * The target and Period inputs for one Track's Commitment, as in "[4] Push-days per [week]".
