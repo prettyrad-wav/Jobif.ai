@@ -32,3 +32,79 @@ main {
 .error {
   color: #c00;
 }
+
+.progress {
+  margin-top: 12px;
+}
+
+.progress-bar {
+  height: 12px;
+  background: #eee;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: #58cc02;
+  border-radius: 6px;
+  transition: width 0.3s ease;
+}
+
+.progress-label {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+}
+
+.in-progress {
+  color: #777;
+}
+
+.commitment-form {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.commitment-form input {
+  width: 4em;
+}
+
+.blind75 {
+  margin-top: 32px;
+}
+
+.category {
+  background: white;
+  border: 2px solid #e5e5e5;
+  border-radius: 12px;
+  padding: 8px 16px;
+  margin-bottom: 8px;
+}
+
+.category summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.category .count {
+  color: #777;
+  font-weight: normal;
+}
+
+.category ul {
+  list-style: none;
+  padding: 0;
+}
+
+.category li {
+  padding: 4px 0;
+}
+
+.category a {
+  font-size: 0.85rem;
+  color: #1cb0f6;
+}
