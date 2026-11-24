@@ -3,8 +3,9 @@ import type { ChecklistProblem, Evaluation } from "../../../core/evaluate.ts";
 import { changeCommitment, checkOffProblem, uncheckProblem } from "../api.ts";
 import { Blind75Checklist } from "../components/Blind75Checklist.tsx";
 import { TrackCard } from "../components/TrackCard.tsx";
+import { TrophyShelf } from "../components/TrophyShelf.tsx";
 
-/** The Track cards and the Blind 75 checklist. `update` runs a request and redraws from the answer. */
+/** The Track cards, the trophy shelf and the Blind 75 checklist. `update` runs a request and redraws from the answer. */
 export function DashboardPage({
   evaluation,
   update,
@@ -27,6 +28,7 @@ export function DashboardPage({
           <TrackCard key={summary.track} summary={summary} onSaveCommitment={saveCommitment} />
         ))}
       </section>
+      <TrophyShelf achievements={evaluation.achievements} />
       <Blind75Checklist categories={evaluation.blind75.categories} onToggle={toggleProblem} />
     </>
   );

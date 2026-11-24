@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { EarnedAchievement } from "../core/achievements.ts";
 import { withCommitmentChange, type CommitmentChange } from "../core/commitments.ts";
 import type { JobHuntState, SolvedProblem } from "../core/evaluate.ts";
 import type { Milestone, Onboarding } from "../core/onboarding.ts";
@@ -12,7 +13,8 @@ import { localDate, weekContaining } from "../core/period.ts";
 // Bump this, and add a step to MIGRATIONS below, when files saved by an older jobif would be
 // misread by this one. Adding a field that older files can simply lack doesn't need a bump:
 // onboarding's settings fields (onboardedAt, projectRepo, location) and Milestones are like that,
-// since a file without them just means onboarding hasn't happened yet.
+// since a file without them just means onboarding hasn't happened yet. Adding a whole new data
+// file doesn't need one either: a repo that lacks it gets it created empty when it's next read.
 const SCHEMA_VERSION = 2;
 
 /** Each data file and the empty contents `jobif init` writes into it. */
@@ -26,6 +28,7 @@ const DATA_FILES: Record<string, object> = {
   "job-leads.json": { jobLeads: [] },
   "applications.json": { applications: [] },
   "interview-prep.json": { solvedProblems: [] },
+  "achievements.json": { achievements: [] },
 };
 
 /** Git-ignored file that holds the GitHub token. Onboarding writes it; the Project Track (Slice 5) reads it. */
@@ -54,7 +57,7 @@ export async function createJobHuntRepo(dir: string): Promise<void> {
     [".gitignore", GITIGNORE],
   ];
   for (const [name, contents] of Object.entries(DATA_FILES)) {
-    const json = { schemaVersion: SCHEMA_VERSION, ...contents };
+    const json = emptyDataFile(contents);
     if (name === "settings.json") {
       // Periods run in the job seeker's time zone. Saving it here means the Nudge Action,
       // which runs on GitHub's servers in UTC, still counts the same weeks.
@@ -110,7 +113,21 @@ export async function readJobHuntState(dir: string, now: Date): Promise<JobHuntS
     },
     commitments: files["commitments.json"].commitments,
     solvedProblems: files["interview-prep.json"].solvedProblems,
+    achievements: files["achievements.json"].achievements,
   };
+}
+
+/**
+ * Records newly earned Achievements, so they stay earned and are only reported new once.
+ * One already recorded keeps its first date: two requests can both see the same one as new.
+ */
+export async function recordAchievements(dir: string, earned: EarnedAchievement[]): Promise<void> {
+  await updateDataFile(dir, "achievements.json", (file) => {
+    const recorded = new Set(file.achievements.map((a: EarnedAchievement) => a.id));
+    const unrecorded = earned.filter((a) => !recorded.has(a.id));
+    if (unrecorded.length === 0) return file;
+    return { ...file, achievements: [...file.achievements, ...unrecorded] };
+  });
 }
 
 /**
@@ -220,8 +237,23 @@ const MIGRATIONS: Record<number, Migration> = {
   },
 };
 
-/** Upgrades, and saves, every data file whose schemaVersion is older than this jobif's. */
+/**
+ * Creates any data file the repo is missing, because an older jobif didn't have it, then
+ * upgrades, and saves, every data file whose schemaVersion is older than this jobif's.
+ */
 async function upgradeDataFiles(dir: string, now: Date): Promise<void> {
+  for (const [name, contents] of Object.entries(DATA_FILES)) {
+    const path = join(dir, "data", name);
+    if (existsSync(path)) continue;
+    try {
+      // "wx" fails if another request created the file in the meantime, which is fine.
+      await writeFile(path, JSON.stringify(emptyDataFile(contents), null, 2) + "\n", { flag: "wx" });
+    } catch (error) {
+      // `(error as NodeJS.ErrnoException).code` reads Node's error code, such as "EEXIST".
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+
   const timeZone = timeZoneOf(await readJson(dir, "settings.json"));
   for (const name of Object.keys(DATA_FILES)) {
     const { schemaVersion } = await readJson(dir, name);
@@ -236,6 +268,11 @@ async function upgradeDataFiles(dir: string, now: Date): Promise<void> {
       return file;
     });
   }
+}
+
+/** A data file with no data yet, at this jobif's schemaVersion. */
+function emptyDataFile(contents: object): Record<string, unknown> {
+  return { schemaVersion: SCHEMA_VERSION, ...contents };
 }
 
 async function readJson(dir: string, name: string): Promise<any> {
