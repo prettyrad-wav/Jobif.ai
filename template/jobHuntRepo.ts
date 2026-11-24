@@ -2,9 +2,9 @@
 // versions (ADR 0002): changing a file's shape needs a new schemaVersion and a migration.
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { JobHuntState } from "../core/evaluate.ts";
+import type { Commitment, JobHuntState, SolvedProblem } from "../core/evaluate.ts";
 
 const SCHEMA_VERSION = 1;
 
@@ -48,6 +48,11 @@ export async function createJobHuntRepo(dir: string): Promise<void> {
   ];
   for (const [name, contents] of Object.entries(DATA_FILES)) {
     const json = { schemaVersion: SCHEMA_VERSION, ...contents };
+    if (name === "settings.json") {
+      // Periods run in the job seeker's time zone. Saving it here means the Nudge Action,
+      // which runs on GitHub's servers in UTC, still counts the same weeks.
+      Object.assign(json, { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    }
     files.push([join("data", name), JSON.stringify(json, null, 2) + "\n"]);
   }
 
@@ -81,13 +86,73 @@ export function isJobHuntRepo(dir: string): boolean {
 
 /** Reads every data file in the job-hunt repo at `dir`. */
 export async function readJobHuntState(dir: string): Promise<JobHuntState> {
+  // `any` switches type checking off for a value. JSON from disk has no type until we check
+  // its schemaVersion, and each function in this file knows the shape of the files it touches.
+  const files: Record<string, any> = {};
   for (const name of Object.keys(DATA_FILES)) {
-    const json = JSON.parse(await readFile(join(dir, "data", name), "utf8"));
-    if (json.schemaVersion !== SCHEMA_VERSION) {
-      throw new Error(
-        `data/${name} has schemaVersion ${json.schemaVersion}, but this version of jobif expects ${SCHEMA_VERSION}.`,
-      );
-    }
+    files[name] = await readDataFile(dir, name);
   }
-  return {};
+  return {
+    settings: {
+      // `jobif init` saves this computer's time zone. Repos made before it did fall back to the current one.
+      timeZone: files["settings.json"].timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    },
+    commitments: files["commitments.json"].commitments,
+    solvedProblems: files["interview-prep.json"].solvedProblems,
+  };
+}
+
+/** Sets `commitment` as its Track's Commitment, replacing any earlier one. */
+export async function setCommitment(dir: string, commitment: Commitment): Promise<void> {
+  await updateDataFile(dir, "commitments.json", (file) => {
+    const others = file.commitments.filter((c: Commitment) => c.track !== commitment.track);
+    return { ...file, commitments: [...others, commitment] };
+  });
+}
+
+/** Checks off a Blind 75 problem. Checking it off again keeps the original date. */
+export async function addSolvedProblem(dir: string, problem: SolvedProblem): Promise<void> {
+  await updateDataFile(dir, "interview-prep.json", (file) => {
+    if (file.solvedProblems.some((p: SolvedProblem) => p.slug === problem.slug)) return file;
+    return { ...file, solvedProblems: [...file.solvedProblems, problem] };
+  });
+}
+
+/** Unchecks a Blind 75 problem, forgetting when it was solved. */
+export async function removeSolvedProblem(dir: string, slug: string): Promise<void> {
+  await updateDataFile(dir, "interview-prep.json", (file) => ({
+    ...file,
+    solvedProblems: file.solvedProblems.filter((p: SolvedProblem) => p.slug !== slug),
+  }));
+}
+
+async function readDataFile(dir: string, name: string): Promise<any> {
+  const json = JSON.parse(await readFile(join(dir, "data", name), "utf8"));
+  if (json.schemaVersion !== SCHEMA_VERSION) {
+    throw new Error(
+      `data/${name} has schemaVersion ${json.schemaVersion}, but this version of jobif expects ${SCHEMA_VERSION}.`,
+    );
+  }
+  return json;
+}
+
+// Updates run one at a time. Without this, two quick clicks could both read the file
+// before either writes it, and the second write would silently drop the first change.
+let pendingUpdates: Promise<unknown> = Promise.resolve();
+
+// `change: (file: any) => any` says `change` is a function that takes a file's JSON and returns the new JSON.
+function updateDataFile(dir: string, name: string, change: (file: any) => any): Promise<void> {
+  const previous = pendingUpdates;
+  const update = (async () => {
+    // Wait for the update before this one, whether it succeeded or failed.
+    await previous.catch(() => {});
+    const path = join(dir, "data", name);
+    const updated = change(await readDataFile(dir, name));
+    // Write a temporary file, then rename it over the real one, so a crash mid-write
+    // can never leave a half-written data file behind.
+    await writeFile(`${path}.tmp`, JSON.stringify(updated, null, 2) + "\n");
+    await rename(`${path}.tmp`, path);
+  })();
+  pendingUpdates = update;
+  return update;
 }
