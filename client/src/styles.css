@@ -108,3 +108,104 @@ main {
   font-size: 0.85rem;
   color: #1cb0f6;
 }
+
+.commitment-inputs input {
+  width: 4em;
+}
+
+.not-counted {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  color: #777;
+}
+
+.onboarding {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.onboarding h2 {
+  margin: 0;
+}
+
+.onboarding fieldset {
+  background: white;
+  border: 2px solid #e5e5e5;
+  border-radius: 16px;
+  padding: 16px;
+  margin: 0;
+}
+
+.onboarding legend {
+  font-weight: 700;
+  padding: 0 4px;
+}
+
+.onboarding .field {
+  margin: 12px 0;
+}
+
+.onboarding .track-name {
+  display: inline-block;
+  min-width: 8em;
+  font-weight: 600;
+}
+
+.onboarding input[type="text"],
+.onboarding input[type="password"] {
+  width: min(22em, 100%);
+}
+
+.optional,
+.hint {
+  color: #777;
+  font-size: 0.9rem;
+}
+
+.quick-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tips,
+.token-help {
+  background: #f1f9ff;
+  border-radius: 12px;
+  padding: 8px 16px;
+  margin-top: 12px;
+}
+
+.tips h3 {
+  margin: 8px 0;
+  font-size: 1rem;
+}
+
+.token-help summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+}
+
+ul.error {
+  margin: 0;
+  padding-left: 20px;
+}
+
+button.primary {
+  align-self: flex-start;
+  background: #58cc02;
+  color: white;
+  border: none;
+  border-radius: 12px;
+  padding: 12px 24px;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button.primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

@@ -5,7 +5,7 @@ import { evaluate, type JobHuntState } from "./evaluate.ts";
 // `Partial<JobHuntState>` is a JobHuntState where every field is optional, so a test passes only what it cares about.
 function jobHunt(overrides: Partial<JobHuntState> = {}): JobHuntState {
   return {
-    settings: { timeZone: "UTC" },
+    settings: { timeZone: "UTC", onboardedAt: null },
     commitments: [],
     solvedProblems: [],
     ...overrides,
@@ -27,6 +27,33 @@ describe("evaluate", () => {
       "application",
       "interviewPrep",
     ]);
+  });
+
+  describe("onboarding", () => {
+    const now = new Date("2026-11-26T12:00:00Z");
+
+    it("isn't done for a fresh job hunt", () => {
+      expect(evaluate(jobHunt(), now).onboarded).toBe(false);
+    });
+
+    it("is done once it has been completed", () => {
+      const state = jobHunt({ settings: { timeZone: "UTC", onboardedAt: "2026-11-23T09:00:00Z" } });
+
+      expect(evaluate(state, now).onboarded).toBe(true);
+    });
+  });
+
+  describe("Commitments on Tracks that don't count actions yet", () => {
+    it("shows the Commitment without progress", () => {
+      const state = jobHunt({ commitments: [{ track: "project", target: 4, period: "week" }] });
+
+      const project = evaluate(state, new Date("2026-11-26T12:00:00Z")).tracks.find((t) => t.track === "project");
+      expect(project).toEqual({
+        track: "project",
+        commitment: { track: "project", target: 4, period: "week" },
+        progress: null,
+      });
+    });
   });
 
   describe("Interview Prep Commitment progress", () => {
@@ -60,7 +87,7 @@ describe("evaluate", () => {
 
     it("starts a fresh Period at midnight between Sunday and Monday", () => {
       const state = jobHunt({
-        settings: { timeZone: "America/New_York" },
+        settings: { timeZone: "America/New_York", onboardedAt: null },
         commitments: [{ track: "interviewPrep", target: 3, period: "week" }],
         // 23:59 on Sunday 29 November in New York
         solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-30T04:59:00Z" }],
@@ -84,19 +111,53 @@ describe("evaluate", () => {
       const commitments = [{ track: "interviewPrep" as const, target: 3, period: "week" as const }];
       const now = "2026-11-30T02:00:00Z";
 
-      const losAngeles = jobHunt({ settings: { timeZone: "America/Los_Angeles" }, commitments, solvedProblems });
+      const losAngeles = jobHunt({ settings: { timeZone: "America/Los_Angeles", onboardedAt: null }, commitments, solvedProblems });
       expect(interviewPrep(losAngeles, now).progress).toMatchObject({ periodStart: "2026-11-23", done: 1 });
 
-      const tokyo = jobHunt({ settings: { timeZone: "Asia/Tokyo" }, commitments, solvedProblems });
+      const tokyo = jobHunt({ settings: { timeZone: "Asia/Tokyo", onboardedAt: null }, commitments, solvedProblems });
       expect(interviewPrep(tokyo, now).progress).toMatchObject({ periodStart: "2026-11-30", done: 1 });
 
       // A solve late Sunday in Tokyo belongs to last week there, even though it's Sunday morning in UTC too.
       const lateSunday = jobHunt({
-        settings: { timeZone: "Asia/Tokyo" },
+        settings: { timeZone: "Asia/Tokyo", onboardedAt: null },
         commitments,
         solvedProblems: [{ slug: "is-anagram", solvedAt: "2026-11-29T14:30:00Z" }], // 23:30 Sunday in Tokyo
       });
       expect(interviewPrep(lateSunday, now).progress).toMatchObject({ periodStart: "2026-11-30", done: 0 });
+    });
+
+    it("counts a monthly Commitment over the calendar month in the user's time zone", () => {
+      const state = jobHunt({
+        settings: { timeZone: "America/New_York", onboardedAt: null },
+        commitments: [{ track: "interviewPrep", target: 12, period: "month" }],
+        solvedProblems: [
+          { slug: "two-integer-sum", solvedAt: "2026-12-01T05:00:00Z" }, // 00:00 on 1 December in New York
+          { slug: "is-anagram", solvedAt: "2026-12-31T23:00:00Z" }, // 18:00 on 31 December in New York
+          { slug: "duplicate-integer", solvedAt: "2026-12-01T04:59:00Z" }, // 23:59 on 30 November in New York
+          { slug: "anagram-groups", solvedAt: "2027-01-01T05:00:00Z" }, // 00:00 on 1 January in New York
+        ],
+      });
+
+      expect(interviewPrep(state, "2026-12-15T12:00:00Z").progress).toEqual({
+        periodStart: "2026-12-01",
+        periodEnd: "2026-12-31",
+        done: 2,
+        target: 12,
+        status: "inProgress",
+      });
+    });
+
+    it("ends February on its last day, including in leap years", () => {
+      const commitments = [{ track: "interviewPrep" as const, target: 4, period: "month" as const }];
+
+      expect(interviewPrep(jobHunt({ commitments }), "2027-02-10T12:00:00Z").progress).toMatchObject({
+        periodStart: "2027-02-01",
+        periodEnd: "2027-02-28",
+      });
+      expect(interviewPrep(jobHunt({ commitments }), "2028-02-10T12:00:00Z").progress).toMatchObject({
+        periodStart: "2028-02-01",
+        periodEnd: "2028-02-29",
+      });
     });
 
     it("keeps the Period in progress even when the target is already met or can't be met", () => {

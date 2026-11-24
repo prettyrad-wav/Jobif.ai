@@ -2,10 +2,14 @@
 // versions (ADR 0002): changing a file's shape needs a new schemaVersion and a migration.
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Commitment, JobHuntState, SolvedProblem } from "../core/evaluate.ts";
+import type { Milestone, Onboarding } from "../core/onboarding.ts";
 
+// Still 1 while each v1 slice adds the fields it needs (onboarding added settings' onboardedAt,
+// projectRepo and location, monthly Commitments and the Milestones). Nothing has been published
+// to npm yet, so no job-hunt repo needs migrating; from the first release, a shape change bumps this.
 const SCHEMA_VERSION = 1;
 
 /** Each data file and the empty contents `jobif init` writes into it. */
@@ -21,7 +25,7 @@ const DATA_FILES: Record<string, object> = {
   "interview-prep.json": { solvedProblems: [] },
 };
 
-/** Git-ignored file that will hold the GitHub token (Slice 5). */
+/** Git-ignored file that holds the GitHub token. Onboarding writes it; the Project Track (Slice 5) reads it. */
 const TOKEN_ENV_FILE = ".env";
 
 const AGENTS_MD = `# My job hunt
@@ -96,6 +100,7 @@ export async function readJobHuntState(dir: string): Promise<JobHuntState> {
     settings: {
       // `jobif init` saves this computer's time zone. Repos made before it did fall back to the current one.
       timeZone: files["settings.json"].timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      onboardedAt: files["settings.json"].onboardedAt ?? null,
     },
     commitments: files["commitments.json"].commitments,
     solvedProblems: files["interview-prep.json"].solvedProblems,
@@ -108,6 +113,45 @@ export async function setCommitment(dir: string, commitment: Commitment): Promis
     const others = file.commitments.filter((c: Commitment) => c.track !== commitment.track);
     return { ...file, commitments: [...others, commitment] };
   });
+}
+
+/**
+ * Saves a completed onboarding form. Settings are written last, because `onboardedAt` is what
+ * marks onboarding as done: if anything before it fails, the job seeker can just submit again.
+ */
+export async function completeOnboarding(dir: string, onboarding: Onboarding, now: Date): Promise<void> {
+  await updateDataFile(dir, "commitments.json", (file) => ({ ...file, commitments: onboarding.commitments }));
+
+  const { mvp, firstUser, pivotCheckpoint } = onboarding.milestones;
+  const milestones: Milestone[] = [
+    { kind: "mvp", targetDate: mvp },
+    { kind: "firstUser", targetDate: firstUser },
+  ];
+  if (pivotCheckpoint) milestones.push({ kind: "pivotCheckpoint", targetDate: pivotCheckpoint });
+  await updateDataFile(dir, "milestones.json", (file) => ({ ...file, milestones }));
+
+  if (onboarding.githubToken) {
+    await saveGitHubToken(dir, onboarding.githubToken);
+  }
+
+  await updateDataFile(dir, "settings.json", (file) => ({
+    ...file,
+    onboardedAt: now.toISOString(),
+    projectRepo: onboarding.projectRepo,
+    location: onboarding.location,
+  }));
+}
+
+/** Sets GITHUB_TOKEN in the git-ignored .env file, keeping any other lines already in it. */
+async function saveGitHubToken(dir: string, token: string): Promise<void> {
+  const path = join(dir, TOKEN_ENV_FILE);
+  const existing = existsSync(path) ? await readFile(path, "utf8") : "";
+  const otherLines = existing.split("\n").filter((line) => line !== "" && !line.startsWith("GITHUB_TOKEN="));
+  const contents = [...otherLines, `GITHUB_TOKEN=${token}`].join("\n") + "\n";
+  // Mode 0o600 means only your user account can read the file, as is usual for secrets.
+  // `mode` only applies when the file is created, so chmod covers a .env that already existed.
+  await writeFile(path, contents, { mode: 0o600 });
+  await chmod(path, 0o600);
 }
 
 /** Checks off a Blind 75 problem. Checking it off again keeps the original date. */

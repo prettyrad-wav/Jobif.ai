@@ -8,6 +8,7 @@ import express from "express";
 import { commitmentsRouter } from "./routes/commitments.ts";
 import { evaluationRouter } from "./routes/evaluation.ts";
 import { interviewPrepRouter } from "./routes/interviewPrep.ts";
+import { onboardingRouter } from "./routes/onboarding.ts";
 
 /**
  * @param repoDir the job-hunt repo to read and write
@@ -23,6 +24,7 @@ export function createApp(repoDir: string, clientDir?: string): express.Express 
   app.use("/api/evaluation", evaluationRouter);
   app.use("/api/commitments", commitmentsRouter);
   app.use("/api/interview-prep", interviewPrepRouter);
+  app.use("/api/onboarding", onboardingRouter);
 
   if (clientDir) {
     app.use(express.static(clientDir));
