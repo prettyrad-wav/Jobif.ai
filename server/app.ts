@@ -10,16 +10,25 @@ import { evaluationRouter } from "./routes/evaluation.ts";
 import { interviewPrepRouter } from "./routes/interviewPrep.ts";
 import { onboardingRouter } from "./routes/onboarding.ts";
 
+export interface AppOptions {
+  /** The built dashboard to serve, if any (tests run without one). */
+  clientDir?: string;
+  /** The clock. Tests pass a fixed one; the real server uses the current time. */
+  now?: () => Date;
+}
+
 /**
  * @param repoDir the job-hunt repo to read and write
- * @param clientDir the built dashboard to serve, if any (tests run without one)
+ * The second parameter is unpacked into `clientDir` and `now` right in the signature. `now = …`
+ * gives a default when it's left out, and `= {}` lets callers skip the options entirely.
  */
-export function createApp(repoDir: string, clientDir?: string): express.Express {
+export function createApp(repoDir: string, { clientDir, now = () => new Date() }: AppOptions = {}): express.Express {
   const app = express();
   app.use(express.json());
 
   // `app.locals` is Express's place for app-wide values. Controllers read the repo folder from here.
   app.locals.repoDir = repoDir;
+  app.locals.now = now;
 
   app.use("/api/evaluation", evaluationRouter);
   app.use("/api/commitments", commitmentsRouter);

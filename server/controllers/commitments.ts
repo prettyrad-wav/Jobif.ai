@@ -1,9 +1,13 @@
 import type { Request, Response } from "express";
-import { commitmentError, TRACKS, type PeriodKind, type Track } from "../../core/evaluate.ts";
-import { setCommitment } from "../../template/jobHuntRepo.ts";
-import { repoDirOf, sendEvaluation } from "./shared.ts";
+import { commitmentError, TRACKS, type Track } from "../../core/evaluate.ts";
+import type { PeriodKind } from "../../core/period.ts";
+import { changeCommitment } from "../../template/jobHuntRepo.ts";
+import { nowOf, repoDirOf, sendEvaluation } from "./shared.ts";
 
-/** PUT /api/commitments/:track with `{ target, period }`: sets that Track's Commitment. `period` defaults to "week". */
+/**
+ * PUT /api/commitments/:track with `{ target, period? }`: changes that Track's Commitment.
+ * `period` is "week" (the default) or "month". A change takes effect from the next Period.
+ */
 export async function putCommitment(req: Request, res: Response): Promise<void> {
   // `as Track` tells TypeScript to trust us; the `includes` check makes that true.
   const track = req.params.track as Track;
@@ -18,6 +22,7 @@ export async function putCommitment(req: Request, res: Response): Promise<void> 
     res.status(400).json({ error });
     return;
   }
-  await setCommitment(repoDirOf(req), { track, target, period: period as PeriodKind });
+  // After commitmentError passes, `period` is "week" or "month"; `as PeriodKind` tells TypeScript so.
+  await changeCommitment(repoDirOf(req), { track, target, period: period as PeriodKind }, nowOf(req));
   await sendEvaluation(req, res);
 }

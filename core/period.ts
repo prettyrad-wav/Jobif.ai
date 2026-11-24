@@ -5,6 +5,11 @@
 /** A calendar date written as "YYYY-MM-DD". Plain strings like this sort in date order. */
 export type LocalDate = string;
 
+/** How long a Period is: a Monday-to-Sunday week, or a calendar month. */
+export type PeriodKind = "week" | "month";
+
+export const PERIOD_KINDS: readonly PeriodKind[] = ["week", "month"];
+
 export interface Period {
   start: LocalDate;
   end: LocalDate;
@@ -44,17 +49,27 @@ export function weekContaining(date: LocalDate): Period {
 /** The calendar month containing `date`, from the 1st to its last day. */
 export function monthContaining(date: LocalDate): Period {
   const start = `${date.slice(0, 7)}-01`;
-  // Day 0 of next month is the last day of this one, which takes care of February and leap years.
-  const [year, month] = date.split("-").map(Number);
+  // Day 0 of the next month is the last day of this one, so this handles 28-, 29-, 30- and 31-day months.
+  const [year, month] = start.split("-").map(Number);
   const end = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
   return { start, end };
+}
+
+/** The week or month containing `date`. */
+export function periodContaining(date: LocalDate, kind: PeriodKind): Period {
+  return kind === "week" ? weekContaining(date) : monthContaining(date);
+}
+
+/** The Period of the same kind that starts the day after `period` ends. */
+export function nextPeriod(period: Period, kind: PeriodKind): Period {
+  return periodContaining(addDays(period.end, 1), kind);
 }
 
 export function isInPeriod(date: LocalDate, period: Period): boolean {
   return period.start <= date && date <= period.end;
 }
 
-function addDays(date: LocalDate, days: number): LocalDate {
+export function addDays(date: LocalDate, days: number): LocalDate {
   // Doing the arithmetic in UTC means every day is exactly 24 hours long.
   const result = new Date(`${date}T00:00:00Z`);
   result.setUTCDate(result.getUTCDate() + days);

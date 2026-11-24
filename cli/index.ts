@@ -40,7 +40,7 @@ function start(): void {
 
   // The built dashboard is next to this file's folder: dist/cli/ and dist/client/
   const clientDir = join(import.meta.dirname, "../client");
-  const server = createApp(repoDir, clientDir).listen(PORT, () => {
+  const server = createApp(repoDir, { clientDir }).listen(PORT, () => {
     const url = `http://localhost:${PORT}`;
     console.log(`Jobif.ai dashboard running at ${url} (Ctrl+C to stop)`);
     void open(url);

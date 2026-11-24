@@ -13,12 +13,15 @@ describe("server", () => {
   let repoDir: string;
   let server: Server;
   let baseUrl: string;
+  let now: Date;
 
   beforeEach(async () => {
     tempDir = await mkdtemp(join(tmpdir(), "jobif-"));
     repoDir = join(tempDir, "my-job-hunt");
     await createJobHuntRepo(repoDir);
-    server = createApp(repoDir).listen(0);
+    // Wednesday 25 November 2026 in UTC. Tests that need a fixed date set the repo's time zone to UTC.
+    now = new Date("2026-11-25T12:00:00Z");
+    server = createApp(repoDir, { now: () => now }).listen(0);
     await new Promise((resolve) => server.once("listening", resolve));
     baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
   });
@@ -54,18 +57,12 @@ describe("server", () => {
   }
 
   it("checks a Blind 75 problem off, saving when it was solved", async () => {
-    const before = Date.now();
     const response = await send("PUT", "/api/interview-prep/solved/two-integer-sum");
-    const after = Date.now();
 
     expect(response.status).toBe(200);
     const file = await readDataFile("interview-prep.json");
-    expect(file.schemaVersion).toBe(1);
-    expect(file.solvedProblems).toHaveLength(1);
-    expect(file.solvedProblems[0].slug).toBe("two-integer-sum");
-    const solvedAt = Date.parse(file.solvedProblems[0].solvedAt);
-    expect(solvedAt).toBeGreaterThanOrEqual(before);
-    expect(solvedAt).toBeLessThanOrEqual(after);
+    expect(file.schemaVersion).toBe(2);
+    expect(file.solvedProblems).toEqual([{ slug: "two-integer-sum", solvedAt: "2026-11-25T12:00:00.000Z" }]);
 
     // The response is the fresh evaluation, so the dashboard can redraw straight away.
     const body = await response.json();
@@ -107,26 +104,91 @@ describe("server", () => {
     expect(file.solvedProblems.map((p: { slug: string }) => p.slug).sort()).toEqual([...slugs].sort());
   });
 
-  it("sets the weekly Interview Prep Commitment, and progress counts toward it", async () => {
+  /** Sets the job-hunt repo's time zone, so the fixed `now` falls on a known date. */
+  async function setTimeZone(timeZone: string) {
+    const path = join(repoDir, "data", "settings.json");
+    const settings = JSON.parse(await readFile(path, "utf8"));
+    await writeFile(path, JSON.stringify({ ...settings, timeZone }));
+  }
+
+  async function interviewPrepSummary() {
+    const evaluation = await (await fetch(`${baseUrl}/api/evaluation`)).json();
+    return evaluation.tracks.find((t: { track: string }) => t.track === "interviewPrep");
+  }
+
+  it("starts the first Commitment in the current Period, and progress counts toward it", async () => {
+    await setTimeZone("UTC");
     const response = await send("PUT", "/api/commitments/interviewPrep", { target: 5 });
     expect(response.status).toBe(200);
     expect((await readDataFile("commitments.json")).commitments).toEqual([
-      { track: "interviewPrep", target: 5, period: "week" },
+      { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
     ]);
 
     await send("PUT", "/api/interview-prep/solved/two-integer-sum");
-    const evaluation = await (await fetch(`${baseUrl}/api/evaluation`)).json();
-    const interviewPrep = evaluation.tracks.find((t: { track: string }) => t.track === "interviewPrep");
-    expect(interviewPrep.progress).toMatchObject({ done: 1, target: 5, status: "inProgress" });
+    expect((await interviewPrepSummary()).progress).toMatchObject({ done: 1, target: 5, status: "inProgress" });
   });
 
-  it("replaces the Commitment when it's set again", async () => {
+  it("saves a Commitment change to take effect from the next Period", async () => {
+    await setTimeZone("UTC");
     await send("PUT", "/api/commitments/interviewPrep", { target: 5 });
     await send("PUT", "/api/commitments/interviewPrep", { target: 3 });
 
     expect((await readDataFile("commitments.json")).commitments).toEqual([
-      { track: "interviewPrep", target: 3, period: "week" },
+      { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
+      { track: "interviewPrep", target: 3, period: "week", startsOn: "2026-11-30" },
     ]);
+    // This week is still measured against 5.
+    expect((await interviewPrepSummary()).progress).toMatchObject({ target: 5 });
+  });
+
+  it("replaces a change that hasn't taken effect yet, and drops it when set back", async () => {
+    await setTimeZone("UTC");
+    await send("PUT", "/api/commitments/interviewPrep", { target: 5 });
+    await send("PUT", "/api/commitments/interviewPrep", { target: 3 });
+    await send("PUT", "/api/commitments/interviewPrep", { target: 4 });
+    expect((await readDataFile("commitments.json")).commitments).toEqual([
+      { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
+      { track: "interviewPrep", target: 4, period: "week", startsOn: "2026-11-30" },
+    ]);
+
+    await send("PUT", "/api/commitments/interviewPrep", { target: 5 });
+    expect((await readDataFile("commitments.json")).commitments).toEqual([
+      { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
+    ]);
+  });
+
+  it("starts a switch from weekly to monthly at the first month after this week ends", async () => {
+    await setTimeZone("UTC");
+    await send("PUT", "/api/commitments/interviewPrep", { target: 5 });
+    // This week ends Sunday 29 November, so the first whole month after it is December.
+    await send("PUT", "/api/commitments/interviewPrep", { target: 12, period: "month" });
+
+    expect((await readDataFile("commitments.json")).commitments).toEqual([
+      { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
+      { track: "interviewPrep", target: 12, period: "month", startsOn: "2026-12-01" },
+    ]);
+  });
+
+  it("starts the Period in the user's time zone", async () => {
+    // 25 Nov 12:00 UTC is already Thursday 26 Nov in Kiribati (UTC+14), still the week of 23 Nov.
+    // A minute before Monday 30 Nov there, though, the next Period starts 30 Nov.
+    await setTimeZone("Pacific/Kiritimati");
+    now = new Date("2026-11-29T09:59:00Z"); // 23:59 Sunday 29 Nov in Kiribati
+    await send("PUT", "/api/commitments/interviewPrep", { target: 5 });
+    now = new Date("2026-11-29T10:00:00Z"); // 00:00 Monday 30 Nov in Kiribati
+    await send("PUT", "/api/commitments/interviewPrep", { target: 3 });
+
+    expect((await readDataFile("commitments.json")).commitments).toEqual([
+      { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
+      { track: "interviewPrep", target: 3, period: "week", startsOn: "2026-12-07" },
+    ]);
+  });
+
+  it("rejects a Commitment Period that isn't a week or a month", async () => {
+    const response = await send("PUT", "/api/commitments/interviewPrep", { target: 5, period: "day" });
+
+    expect(response.status).toBe(400);
+    expect((await readDataFile("commitments.json")).commitments).toEqual([]);
   });
 
   it("rejects a Commitment target that isn't a whole number of at least 1", async () => {
@@ -142,23 +204,21 @@ describe("server", () => {
     expect((await readDataFile("commitments.json")).commitments).toEqual([]);
   });
 
-  it("sets a monthly Commitment on any Track", async () => {
+  it("sets a Commitment on a Track that doesn't count its actions yet", async () => {
+    await setTimeZone("UTC");
     const response = await send("PUT", "/api/commitments/networking", { target: 2, period: "month" });
 
     expect(response.status).toBe(200);
     expect((await readDataFile("commitments.json")).commitments).toEqual([
-      { track: "networking", target: 2, period: "month" },
+      { track: "networking", target: 2, period: "month", startsOn: "2026-11-01" },
     ]);
-  });
-
-  it("rejects a Period other than a week or a month", async () => {
-    const response = await send("PUT", "/api/commitments/networking", { target: 2, period: "year" });
-
-    expect(response.status).toBe(400);
-    expect((await readDataFile("commitments.json")).commitments).toEqual([]);
+    const networking = (await response.json()).tracks.find((t: { track: string }) => t.track === "networking");
+    expect(networking).toMatchObject({ commitment: { target: 2, period: "month" }, progress: null, streak: null });
   });
 
   describe("onboarding", () => {
+    beforeEach(() => setTimeZone("UTC"));
+
     const form = {
       projectRepo: "https://github.com/prettyrad-wav/fair-schedule",
       githubToken: "github_pat_abc123",
@@ -179,28 +239,32 @@ describe("server", () => {
     });
 
     it("completes onboarding, saving each answer to its data file and the token to .env", async () => {
-      const before = Date.now();
       const response = await send("POST", "/api/onboarding", form);
 
       expect(response.status).toBe(200);
-      const settings = await readDataFile("settings.json");
-      expect(settings).toEqual({
-        schemaVersion: 1,
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        onboardedAt: expect.any(String),
+      expect(await readDataFile("settings.json")).toEqual({
+        schemaVersion: 2,
+        timeZone: "UTC",
+        onboardedAt: "2026-11-25T12:00:00.000Z",
         projectRepo: { owner: "prettyrad-wav", name: "fair-schedule" },
         location: { place: "Tampa, FL", searchRadiusMiles: 25, remotePreference: "any" },
       });
-      expect(Date.parse(settings.onboardedAt)).toBeGreaterThanOrEqual(before);
       expect(await readDataFile("milestones.json")).toEqual({
-        schemaVersion: 1,
+        schemaVersion: 2,
         milestones: [
           { kind: "mvp", targetDate: "2099-01-31" },
           { kind: "firstUser", targetDate: "2099-03-15" },
           { kind: "pivotCheckpoint", targetDate: "2099-11-23" },
         ],
       });
-      expect(await readDataFile("commitments.json")).toEqual({ schemaVersion: 1, commitments: form.commitments });
+      // Each Commitment starts in the current Period: this week, or this month for Networking.
+      const commitments = [
+        { track: "project", target: 4, period: "week", startsOn: "2026-11-23" },
+        { track: "networking", target: 2, period: "month", startsOn: "2026-11-01" },
+        { track: "application", target: 7, period: "week", startsOn: "2026-11-23" },
+        { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
+      ];
+      expect(await readDataFile("commitments.json")).toEqual({ schemaVersion: 2, commitments });
 
       // The token stays out of data/, which gets pushed to GitHub, and goes in the git-ignored .env.
       expect(await readFile(join(repoDir, ".env"), "utf8")).toBe("GITHUB_TOKEN=github_pat_abc123\n");
@@ -212,7 +276,7 @@ describe("server", () => {
       // The answer is the fresh Evaluation: onboarding no longer blocks the dashboard.
       const evaluation = await response.json();
       expect(evaluation.onboarded).toBe(true);
-      expect(evaluation.tracks.map((t: { commitment: unknown }) => t.commitment)).toEqual(form.commitments);
+      expect(evaluation.tracks.map((t: { commitment: unknown }) => t.commitment)).toEqual(commitments);
     });
 
     it("works without a project, a token or a Pivot Checkpoint", async () => {
@@ -257,6 +321,87 @@ describe("server", () => {
 
       expect(response.status).toBe(409);
       expect((await readDataFile("settings.json")).location.place).toBe("Tampa, FL");
+    });
+
+    it("keeps a Commitment set before onboarding existed, and changes to it wait for the next Period", async () => {
+      // A job hunt started in Slice 1 already has an Interview Prep Commitment this week.
+      await send("PUT", "/api/commitments/interviewPrep", { target: 5 });
+
+      await send("POST", "/api/onboarding", {
+        ...form,
+        commitments: [...form.commitments.slice(0, 3), { track: "interviewPrep", target: 3, period: "week" }],
+      });
+
+      const interviewPrep = (await readDataFile("commitments.json")).commitments.filter(
+        (c: { track: string }) => c.track === "interviewPrep",
+      );
+      expect(interviewPrep).toEqual([
+        { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
+        { track: "interviewPrep", target: 3, period: "week", startsOn: "2026-11-30" },
+      ]);
+    });
+  });
+
+  describe("a job-hunt repo saved by an older version of jobif", () => {
+    /** Overwrites a data file with exactly `contents`, as an older jobif would have saved it. */
+    async function writeOldDataFile(name: string, contents: object) {
+      await writeFile(join(repoDir, "data", name), JSON.stringify(contents, null, 2) + "\n");
+    }
+
+    it("upgrades schemaVersion 1, starting each Commitment in the current Period", async () => {
+      // Slice 1 saved Commitments without `startsOn`.
+      await writeOldDataFile("settings.json", { schemaVersion: 1, timeZone: "UTC" });
+      await writeOldDataFile("commitments.json", {
+        schemaVersion: 1,
+        commitments: [{ track: "interviewPrep", target: 5, period: "week" }],
+      });
+      await writeOldDataFile("interview-prep.json", {
+        schemaVersion: 1,
+        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-24T09:00:00.000Z" }],
+      });
+
+      const response = await fetch(`${baseUrl}/api/evaluation`);
+
+      expect(response.status).toBe(200);
+      const interviewPrep = (await response.json()).tracks.find((t: { track: string }) => t.track === "interviewPrep");
+      expect(interviewPrep.progress).toMatchObject({ done: 1, target: 5 });
+      expect(interviewPrep.streak).toEqual({ count: 0, freezes: 0 });
+
+      // The upgrade is saved, so the Commitment keeps the same start date from now on.
+      expect(await readDataFile("commitments.json")).toEqual({
+        schemaVersion: 2,
+        commitments: [{ track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" }],
+      });
+      // Files whose contents didn't change shape only get the new schemaVersion.
+      expect(await readDataFile("interview-prep.json")).toEqual({
+        schemaVersion: 2,
+        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-24T09:00:00.000Z" }],
+      });
+      expect(await readDataFile("milestones.json")).toEqual({ schemaVersion: 2, milestones: [] });
+    });
+
+    it("upgrades once, even when requests arrive at the same time", async () => {
+      await writeOldDataFile("settings.json", { schemaVersion: 1, timeZone: "UTC" });
+      await writeOldDataFile("commitments.json", {
+        schemaVersion: 1,
+        commitments: [{ track: "interviewPrep", target: 5, period: "week" }],
+      });
+
+      const responses = await Promise.all([1, 2, 3].map(() => fetch(`${baseUrl}/api/evaluation`)));
+
+      expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
+      expect((await readDataFile("commitments.json")).commitments).toEqual([
+        { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
+      ]);
+    });
+
+    it("refuses a repo saved by a newer jobif instead of guessing at it", async () => {
+      await writeOldDataFile("commitments.json", { schemaVersion: 99, commitments: [] });
+
+      const response = await fetch(`${baseUrl}/api/evaluation`);
+
+      expect(response.status).toBe(500);
+      expect((await readDataFile("commitments.json")).schemaVersion).toBe(99);
     });
   });
 

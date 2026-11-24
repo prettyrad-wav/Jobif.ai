@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { isBlind75Problem } from "../../core/blind75.ts";
 import { addSolvedProblem, removeSolvedProblem } from "../../template/jobHuntRepo.ts";
-import { repoDirOf, sendEvaluation } from "./shared.ts";
+import { nowOf, repoDirOf, sendEvaluation } from "./shared.ts";
 
 /** PUT /api/interview-prep/solved/:slug: checks a Blind 75 problem off, recording when. */
 export async function checkOffProblem(req: Request, res: Response): Promise<void> {
@@ -11,7 +11,7 @@ export async function checkOffProblem(req: Request, res: Response): Promise<void
     res.status(404).json({ error: `"${slug}" isn't on the Blind 75 list.` });
     return;
   }
-  await addSolvedProblem(repoDirOf(req), { slug, solvedAt: new Date().toISOString() });
+  await addSolvedProblem(repoDirOf(req), { slug, solvedAt: nowOf(req).toISOString() });
   await sendEvaluation(req, res);
 }
 

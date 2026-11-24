@@ -24,6 +24,49 @@ main {
   padding: 16px;
 }
 
+.track-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.streak {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.flame {
+  color: #ff9600;
+}
+
+.flame.unlit {
+  color: #aaa;
+  filter: grayscale(1);
+}
+
+.freeze.empty {
+  opacity: 0.25;
+  filter: grayscale(1);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.upcoming {
+  flex-basis: 100%;
+  margin: 0;
+  color: #777;
+}
+
 .track-card h2 {
   margin: 0;
   font-size: 1.1rem;

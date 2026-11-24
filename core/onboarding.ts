@@ -2,7 +2,8 @@
 // `parseOnboarding` checks the form the dashboard sends and turns it into plain data
 // the server can save. It's pure, like the rest of core: no files, no network.
 
-import { commitmentError, TRACK_NAMES, TRACKS, type Commitment, type Track } from "./evaluate.ts";
+import type { CommitmentChange } from "./commitments.ts";
+import { commitmentError, TRACK_NAMES, TRACKS, type Track } from "./evaluate.ts";
 import { isLocalDate, type LocalDate } from "./period.ts";
 
 /** A GitHub repo, such as { owner: "prettyrad-wav", name: "fair-schedule" }. */
@@ -43,7 +44,7 @@ export interface Onboarding {
   githubToken: string | null;
   milestones: OnboardingMilestones;
   /** One per Track. */
-  commitments: Commitment[];
+  commitments: CommitmentChange[];
   location: Location;
 }
 
@@ -119,9 +120,9 @@ function parseLocation(value: any, errors: string[]): Location {
   return { place, searchRadiusMiles, remotePreference };
 }
 
-function parseCommitments(value: unknown, errors: string[]): Commitment[] {
+function parseCommitments(value: unknown, errors: string[]): CommitmentChange[] {
   const list: any[] = Array.isArray(value) ? value : [];
-  const byTrack = new Map<Track, Commitment>();
+  const byTrack = new Map<Track, CommitmentChange>();
 
   for (const item of list) {
     const track = item?.track;
@@ -141,7 +142,7 @@ function parseCommitments(value: unknown, errors: string[]): Commitment[] {
     byTrack.set(track, { track, target: item.target, period: item.period });
   }
 
-  const commitments: Commitment[] = [];
+  const commitments: CommitmentChange[] = [];
   for (const track of TRACKS) {
     const commitment = byTrack.get(track);
     if (commitment) {
