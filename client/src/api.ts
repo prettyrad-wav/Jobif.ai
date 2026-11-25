@@ -6,6 +6,7 @@
 // `import type` brings in only the types: none of core's code ends up in the browser bundle from these lines.
 import type { CommitmentChange } from "../../core/commitments.ts";
 import type { Evaluation } from "../../core/evaluate.ts";
+import type { MilestoneKind } from "../../core/milestones.ts";
 import type { Location } from "../../core/onboarding.ts";
 import type { SettingsView } from "../../core/settings.ts";
 
@@ -33,6 +34,16 @@ export function completeOnboarding(form: OnboardingForm): Promise<Evaluation> {
 /** Sets a Track's Commitment, or changes it from the next Period. */
 export function changeCommitment({ track, target, period }: CommitmentChange): Promise<Evaluation> {
   return requestEvaluation("PUT", `/api/commitments/${track}`, { target, period });
+}
+
+/** Marks a Milestone hit today. */
+export function hitMilestone(kind: MilestoneKind): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/milestones/${kind}/hit`);
+}
+
+/** Moves a Milestone to a new date, with an optional note on why. Earlier dates stay in its history. */
+export function rescheduleMilestone(kind: MilestoneKind, date: string, note: string): Promise<Evaluation> {
+  return requestEvaluation("POST", `/api/milestones/${kind}/reschedules`, { date, note });
 }
 
 export function checkOffProblem(slug: string): Promise<Evaluation> {

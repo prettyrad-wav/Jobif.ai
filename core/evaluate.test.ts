@@ -9,6 +9,7 @@ function jobHunt(overrides: Partial<JobHuntState> = {}): JobHuntState {
     settings: { timeZone: "UTC", onboardedAt: null },
     commitments: [],
     solvedProblems: [],
+    milestones: [],
     achievements: [],
     ...overrides,
   };
@@ -47,6 +48,150 @@ describe("evaluate", () => {
       const state = jobHunt({ settings: { timeZone: "UTC", onboardedAt: "2026-11-23T09:00:00Z" } });
 
       expect(evaluate(state, now).onboarded).toBe(true);
+    });
+  });
+
+  describe("Milestones", () => {
+    function milestone(state: JobHuntState, now: string, kind: string) {
+      return evaluate(state, new Date(now)).milestones.find((m) => m.kind === kind)!;
+    }
+
+    it("asks for a check-in once a Milestone's date arrives", () => {
+      const state = jobHunt({ milestones: [{ kind: "mvp", targetDate: "2026-11-26" }] });
+
+      expect(milestone(state, "2026-11-25T12:00:00Z", "mvp")).toMatchObject({ date: "2026-11-26", due: false });
+      expect(milestone(state, "2026-11-26T00:30:00Z", "mvp")).toMatchObject({ date: "2026-11-26", due: true });
+      expect(milestone(state, "2026-12-03T12:00:00Z", "mvp")).toMatchObject({ due: true });
+    });
+
+    it("reports today's date in the job seeker's time zone, for the dashboard's date pickers", () => {
+      const state = jobHunt({ settings: { timeZone: "America/Los_Angeles", onboardedAt: null } });
+
+      expect(evaluate(state, new Date("2026-11-26T03:00:00Z")).today).toBe("2026-11-25");
+    });
+
+    it("checks for the date arriving in the job seeker's time zone", () => {
+      const state = jobHunt({
+        settings: { timeZone: "America/Los_Angeles", onboardedAt: null },
+        milestones: [{ kind: "mvp", targetDate: "2026-11-26" }],
+      });
+
+      // 03:00 UTC on the 26th is still the evening of the 25th in Los Angeles.
+      expect(milestone(state, "2026-11-26T03:00:00Z", "mvp")).toMatchObject({ due: false });
+    });
+
+    it("stops asking once a Milestone is hit, keeping the day it was hit", () => {
+      const state = jobHunt({ milestones: [{ kind: "mvp", targetDate: "2026-11-20", hitOn: "2026-11-22" }] });
+
+      expect(milestone(state, "2026-11-26T12:00:00Z", "mvp")).toMatchObject({ hitOn: "2026-11-22", due: false });
+    });
+
+    it("moves the check-in to the latest rescheduled date, keeping every earlier date", () => {
+      const reschedules = [
+        { date: "2026-12-10", note: "Auth took longer than planned", rescheduledOn: "2026-11-20" },
+        { date: "2026-12-31", note: null, rescheduledOn: "2026-12-10" },
+      ];
+      const state = jobHunt({ milestones: [{ kind: "mvp", targetDate: "2026-11-20", reschedules }] });
+
+      expect(milestone(state, "2026-12-15T12:00:00Z", "mvp")).toEqual({
+        kind: "mvp",
+        originalDate: "2026-11-20",
+        date: "2026-12-31",
+        reschedules,
+        hitOn: null,
+        due: false,
+      });
+      expect(milestone(state, "2026-12-31T12:00:00Z", "mvp")).toMatchObject({ due: true });
+    });
+
+    describe("Achievements", () => {
+      const now = "2026-12-15T12:00:00Z";
+      const moved = [{ date: "2026-12-10", note: null, rescheduledOn: "2026-11-30" }];
+      const earned = (state: JobHuntState) =>
+        evaluate(state, new Date(now)).achievements.filter((a) => a.earnedAt !== null).map((a) => a.id);
+
+      it("earns none for Milestones that haven't been hit", () => {
+        const state = jobHunt({
+          milestones: [
+            { kind: "mvp", targetDate: "2026-12-01" },
+            { kind: "firstUser", targetDate: "2026-12-05", reschedules: moved },
+          ],
+        });
+
+        expect(earned(state)).toEqual([]);
+      });
+
+      it("earns MVP Shipped and Right On Time for hitting the MVP Milestone on its original date", () => {
+        const state = jobHunt({ milestones: [{ kind: "mvp", targetDate: "2026-12-01", hitOn: "2026-12-01" }] });
+
+        expect(earned(state)).toEqual(["mvpShipped", "rightOnTime"]);
+        expect(achievement(state, now, "mvpShipped")).toMatchObject({ name: "MVP Shipped", track: "project", isNew: true });
+      });
+
+      it("earns First Real User and Comeback for hitting the First User Milestone after a reschedule", () => {
+        const state = jobHunt({
+          milestones: [{ kind: "firstUser", targetDate: "2026-12-01", reschedules: moved, hitOn: "2026-12-10" }],
+        });
+
+        expect(earned(state)).toEqual(["firstRealUser", "comeback"]);
+        expect(achievement(state, now, "firstRealUser")).toMatchObject({ name: "First Real User", track: "project" });
+        expect(achievement(state, now, "comeback")).toMatchObject({ name: "Comeback", track: "project" });
+      });
+
+      it("earns Right On Time for a Milestone hit before its original date", () => {
+        const state = jobHunt({ milestones: [{ kind: "mvp", targetDate: "2026-12-01", hitOn: "2026-11-28" }] });
+
+        expect(earned(state)).toEqual(["mvpShipped", "rightOnTime"]);
+      });
+
+      it("doesn't earn Right On Time for a Milestone hit after its original date, but still earns MVP Shipped", () => {
+        const state = jobHunt({ milestones: [{ kind: "mvp", targetDate: "2026-12-01", hitOn: "2026-12-04" }] });
+
+        expect(earned(state)).toEqual(["mvpShipped"]);
+      });
+
+      it("earns nothing for the Pivot Checkpoint, rescheduled or not", () => {
+        const state = jobHunt({
+          milestones: [
+            { kind: "pivotCheckpoint", targetDate: "2026-12-01", hitOn: "2026-12-01" },
+            { kind: "pivotCheckpoint", targetDate: "2026-12-01", reschedules: moved, hitOn: "2026-12-10" },
+          ],
+        });
+
+        expect(earned(state)).toEqual([]);
+      });
+    });
+
+    it("never changes a Streak, even when a Milestone is long past due", () => {
+      const commitments = [{ track: "interviewPrep" as const, target: 1, period: "week" as const, startsOn: "2026-11-02" }];
+      const solvedProblems = [
+        { slug: "two-integer-sum", solvedAt: "2026-11-03T09:00:00Z" },
+        { slug: "is-anagram", solvedAt: "2026-11-10T09:00:00Z" },
+      ];
+      const missedMilestones = [
+        { kind: "mvp" as const, targetDate: "2026-11-05" },
+        { kind: "firstUser" as const, targetDate: "2026-11-09", reschedules: [{ date: "2026-11-12", note: null, rescheduledOn: "2026-11-09" }] },
+      ];
+      const now = "2026-11-18T12:00:00Z";
+
+      const without = interviewPrep(jobHunt({ commitments, solvedProblems }), now);
+      const withMissed = interviewPrep(jobHunt({ commitments, solvedProblems, milestones: missedMilestones }), now);
+
+      expect(withMissed.streak).toEqual({ count: 2, freezes: 0 });
+      expect(withMissed).toEqual(without);
+    });
+
+    it("hasn't been hit for a Milestone saved before check-ins existed", () => {
+      const state = jobHunt({ milestones: [{ kind: "firstUser", targetDate: "2027-01-10" }] });
+
+      expect(milestone(state, "2026-11-26T12:00:00Z", "firstUser")).toEqual({
+        kind: "firstUser",
+        originalDate: "2027-01-10",
+        date: "2027-01-10",
+        reschedules: [],
+        hitOn: null,
+        due: false,
+      });
     });
   });
 
@@ -535,11 +680,13 @@ describe("evaluate", () => {
       expect(achievement(state, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-26T12:00:00.000Z", isNew: true });
     });
 
-    it("lists the Interview Prep Achievements under their Track and the Streak ones under no Track", () => {
+    it("lists the Project and Interview Prep Achievements under their Tracks and the Streak ones under no Track", () => {
       const achievements = evaluate(jobHunt(), new Date(now)).achievements;
       const trackOf = (id: string) => achievements.find((a) => a.id === id)?.track;
 
-      expect(achievements).toHaveLength(25); // First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
+      // 4 Milestone, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
+      expect(achievements).toHaveLength(29);
+      expect(["mvpShipped", "firstRealUser", "rightOnTime", "comeback"].map(trackOf)).toEqual(Array(4).fill("project"));
       expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "blind75"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
       expect(["onFire", "unstoppable", "habitFormed", "insured"].map(trackOf)).toEqual(Array(4).fill(null));
     });

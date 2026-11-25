@@ -30,12 +30,6 @@ export interface OnboardingMilestones {
   pivotCheckpoint: LocalDate | null;
 }
 
-/** One entry in milestones.json. Milestone check-ins (Slice 6) will add hit dates and reschedules. */
-export interface Milestone {
-  kind: "mvp" | "firstUser" | "pivotCheckpoint";
-  targetDate: LocalDate;
-}
-
 /** Everything a valid onboarding form holds, ready to save. */
 export interface Onboarding {
   /** Null when the job seeker doesn't have a project yet. */

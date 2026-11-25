@@ -9,6 +9,7 @@ import express from "express";
 import { commitmentsRouter } from "./routes/commitments.ts";
 import { evaluationRouter } from "./routes/evaluation.ts";
 import { interviewPrepRouter } from "./routes/interviewPrep.ts";
+import { milestonesRouter } from "./routes/milestones.ts";
 import { onboardingRouter } from "./routes/onboarding.ts";
 import { settingsRouter } from "./routes/settings.ts";
 
@@ -37,6 +38,7 @@ export function createApp(repoDir: string, { clientDir, now = () => new Date() }
   app.use("/api/interview-prep", interviewPrepRouter);
   app.use("/api/onboarding", onboardingRouter);
   app.use("/api/settings", settingsRouter);
+  app.use("/api/milestones", milestonesRouter);
 
   if (clientDir) {
     app.use(express.static(clientDir));
