@@ -7,9 +7,10 @@ import { join } from "node:path";
 import type { EarnedAchievement } from "../core/achievements.ts";
 import { withCommitmentChange, type CommitmentChange } from "../core/commitments.ts";
 import type { JobHuntState, SolvedProblem } from "../core/evaluate.ts";
-import type { Location, Milestone, Onboarding, RepoRef } from "../core/onboarding.ts";
+import type { Milestone, MilestoneKind, Reschedule } from "../core/milestones.ts";
+import type { Location, Onboarding, RepoRef } from "../core/onboarding.ts";
 import type { SavedSettings } from "../core/settings.ts";
-import { localDate, weekContaining } from "../core/period.ts";
+import { localDate, weekContaining, type LocalDate } from "../core/period.ts";
 
 // Bump this, and add a step to MIGRATIONS below, when files saved by an older jobif would be
 // misread by this one. Adding a field that older files can simply lack doesn't need a bump:
@@ -115,6 +116,7 @@ export async function readJobHuntState(dir: string, now: Date): Promise<JobHuntS
     },
     commitments: files["commitments.json"].commitments,
     solvedProblems: files["interview-prep.json"].solvedProblems,
+    milestones: files["milestones.json"].milestones,
     achievements: files["achievements.json"].achievements,
   };
 }
@@ -240,6 +242,27 @@ async function readEnvLines(dir: string): Promise<string[]> {
 /** The lines of .env other than GITHUB_TOKEN, which saving or removing the token keeps. */
 async function readEnvLinesWithoutToken(dir: string): Promise<string[]> {
   return (await readEnvLines(dir)).filter((line) => !line.startsWith(TOKEN_ENV_PREFIX));
+}
+
+/** Marks a Milestone hit on `hitOn`. One already hit keeps its first date: two quick clicks can both get here. */
+export async function hitMilestone(dir: string, kind: MilestoneKind, hitOn: LocalDate): Promise<void> {
+  await updateMilestone(dir, kind, (milestone) => ({ ...milestone, hitOn }));
+}
+
+/** Adds a reschedule to the end of a Milestone's date history. A Milestone already hit is left alone. */
+export async function rescheduleMilestone(dir: string, kind: MilestoneKind, reschedule: Reschedule): Promise<void> {
+  await updateMilestone(dir, kind, (milestone) => ({
+    ...milestone,
+    reschedules: [...(milestone.reschedules ?? []), reschedule],
+  }));
+}
+
+/** Changes the Milestone of `kind`, unless it's been hit, after which it never changes. */
+async function updateMilestone(dir: string, kind: MilestoneKind, change: (milestone: Milestone) => Milestone): Promise<void> {
+  await updateDataFile(dir, "milestones.json", (file) => ({
+    ...file,
+    milestones: file.milestones.map((m: Milestone) => (m.kind === kind && !m.hitOn ? change(m) : m)),
+  }));
 }
 
 /** Checks off a Blind 75 problem. Checking it off again keeps the original date. */

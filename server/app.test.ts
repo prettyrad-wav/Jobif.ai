@@ -518,6 +518,137 @@ describe("server", () => {
     expect((await readDataFile("settings.json")).location).toBeUndefined();
   });
 
+  describe("Milestone check-ins", () => {
+    // Saved as onboarding (before check-ins existed) saved them: just a kind and a date.
+    beforeEach(async () => {
+      await setTimeZone("UTC");
+      await writeFile(
+        join(repoDir, "data", "milestones.json"),
+        JSON.stringify({
+          schemaVersion: 2,
+          milestones: [
+            { kind: "mvp", targetDate: "2026-11-25" },
+            { kind: "firstUser", targetDate: "2027-01-15" },
+          ],
+        }),
+      );
+    });
+
+    async function milestonesFile() {
+      return (await readDataFile("milestones.json")).milestones;
+    }
+
+    it("marks a due Milestone hit, saving the day and earning its Achievements", async () => {
+      const response = await send("PUT", "/api/milestones/mvp/hit");
+
+      expect(response.status).toBe(200);
+      expect((await milestonesFile())[0]).toEqual({ kind: "mvp", targetDate: "2026-11-25", hitOn: "2026-11-25" });
+      const evaluation = await response.json();
+      expect(evaluation.milestones[0]).toMatchObject({ hitOn: "2026-11-25", due: false });
+      expect(evaluation.achievements.filter((a: { isNew: boolean }) => a.isNew).map((a: { id: string }) => a.id)).toEqual([
+        "mvpShipped",
+        "rightOnTime",
+      ]);
+      expect((await readDataFile("achievements.json")).achievements.map((a: { id: string }) => a.id)).toEqual([
+        "mvpShipped",
+        "rightOnTime",
+      ]);
+    });
+
+    it("keeps the first hit date when a Milestone is marked hit twice", async () => {
+      await send("PUT", "/api/milestones/mvp/hit");
+      now = new Date("2026-11-27T12:00:00Z");
+
+      const response = await send("PUT", "/api/milestones/mvp/hit");
+
+      expect(response.status).toBe(409);
+      expect((await milestonesFile())[0].hitOn).toBe("2026-11-25");
+    });
+
+    it("reschedules a Milestone with a note, appending to its date history", async () => {
+      const first = await send("POST", "/api/milestones/mvp/reschedules", { date: "2026-12-20", note: "  Auth took longer  " });
+      now = new Date("2026-12-20T12:00:00Z");
+      await send("POST", "/api/milestones/mvp/reschedules", { date: "2027-01-05" });
+
+      expect(first.status).toBe(200);
+      expect((await milestonesFile())[0]).toEqual({
+        kind: "mvp",
+        targetDate: "2026-11-25",
+        reschedules: [
+          { date: "2026-12-20", note: "Auth took longer", rescheduledOn: "2026-11-25" },
+          { date: "2027-01-05", note: null, rescheduledOn: "2026-12-20" },
+        ],
+      });
+    });
+
+    it("won't reschedule a Milestone that isn't due yet", async () => {
+      const response = await send("POST", "/api/milestones/firstUser/reschedules", { date: "2027-02-01" });
+
+      expect(response.status).toBe(409);
+      expect((await milestonesFile())[1]).toEqual({ kind: "firstUser", targetDate: "2027-01-15" });
+    });
+
+    it("marks an MVP or First User Milestone hit early, before it's due", async () => {
+      const response = await send("PUT", "/api/milestones/firstUser/hit");
+
+      expect(response.status).toBe(200);
+      expect((await milestonesFile())[1].hitOn).toBe("2026-11-25");
+    });
+
+    it("won't mark the Pivot Checkpoint reached before its date", async () => {
+      const milestones = [...(await milestonesFile()), { kind: "pivotCheckpoint", targetDate: "2027-06-01" }];
+      await writeFile(join(repoDir, "data", "milestones.json"), JSON.stringify({ schemaVersion: 2, milestones }));
+
+      const early = await send("PUT", "/api/milestones/pivotCheckpoint/hit");
+      now = new Date("2027-06-01T12:00:00Z");
+      const onTheDay = await send("PUT", "/api/milestones/pivotCheckpoint/hit");
+
+      expect(early.status).toBe(409);
+      expect(onTheDay.status).toBe(200);
+      expect((await milestonesFile())[2].hitOn).toBe("2027-06-01");
+    });
+
+    it("earns Comeback for hitting a rescheduled Milestone", async () => {
+      await send("POST", "/api/milestones/mvp/reschedules", { date: "2026-12-01" });
+      now = new Date("2026-12-01T12:00:00Z");
+
+      const evaluation = await (await send("PUT", "/api/milestones/mvp/hit")).json();
+
+      const earned = evaluation.achievements.filter((a: { earnedAt: string | null }) => a.earnedAt).map((a: { id: string }) => a.id);
+      expect(earned).toEqual(["mvpShipped", "comeback"]);
+    });
+
+    it("rejects a reschedule to today or earlier, or to a date that isn't real", async () => {
+      for (const date of ["2026-11-25", "2026-11-01", "2027-02-30", "soon", undefined]) {
+        const response = await send("POST", "/api/milestones/mvp/reschedules", { date });
+        expect(response.status).toBe(400);
+        expect((await response.json()).error).toEqual(expect.any(String));
+      }
+      expect((await milestonesFile())[0]).toEqual({ kind: "mvp", targetDate: "2026-11-25" });
+    });
+
+    it("rejects a note that isn't text", async () => {
+      const response = await send("POST", "/api/milestones/mvp/reschedules", { date: "2026-12-20", note: 42 });
+
+      expect(response.status).toBe(400);
+    });
+
+    it("won't reschedule a Milestone that's already hit", async () => {
+      await send("PUT", "/api/milestones/mvp/hit");
+
+      const response = await send("POST", "/api/milestones/mvp/reschedules", { date: "2026-12-20" });
+
+      expect(response.status).toBe(409);
+      expect((await milestonesFile())[0].reschedules).toBeUndefined();
+    });
+
+    it("rejects a Milestone that isn't set or doesn't exist", async () => {
+      expect((await send("PUT", "/api/milestones/pivotCheckpoint/hit")).status).toBe(404);
+      expect((await send("PUT", "/api/milestones/promotion/hit")).status).toBe(404);
+      expect((await send("POST", "/api/milestones/promotion/reschedules", { date: "2026-12-20" })).status).toBe(404);
+    });
+  });
+
   describe("a job-hunt repo saved by an older version of jobif", () => {
     /** Overwrites a data file with exactly `contents`, as an older jobif would have saved it. */
     async function writeOldDataFile(name: string, contents: object) {

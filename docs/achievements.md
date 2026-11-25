@@ -9,7 +9,7 @@ Each Achievement is its own trophy, with no levels. "Source" says whether the tr
 | First Push | Your first Push-day | verified |
 | MVP Shipped | MVP Milestone hit | self-reported |
 | First Real User | First User Milestone hit | self-reported |
-| Right On Time | Hit a Milestone on its original date, never rescheduled | self-reported |
+| Right On Time | Hit a Milestone on or before its original date, never rescheduled | self-reported |
 | Comeback | Hit a Milestone after rescheduling it at least once | self-reported |
 
 ## Networking Track

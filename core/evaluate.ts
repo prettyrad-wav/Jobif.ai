@@ -10,6 +10,7 @@ import {
 } from "./achievements.ts";
 import { BLIND_75, isBlind75Problem, neetCodeUrl } from "./blind75.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
+import { milestoneStatuses, type Milestone, type MilestoneStatus } from "./milestones.ts";
 import {
   isInPeriod,
   localDate,
@@ -41,6 +42,7 @@ export interface JobHuntState {
   settings: Settings;
   commitments: Commitment[];
   solvedProblems: SolvedProblem[];
+  milestones: Milestone[];
   /** The Achievements recorded as earned so far. */
   achievements: EarnedAchievement[];
 }
@@ -99,7 +101,11 @@ export interface ChecklistCategory {
 export interface Evaluation {
   /** False until the job seeker finishes onboarding, which the dashboard shows first. */
   onboarded: boolean;
+  /** The job seeker's local date, so the dashboard's date pickers agree with the server about today. */
+  today: LocalDate;
   tracks: TrackSummary[];
+  /** The Milestones set during onboarding, with the ones due for a check-in marked. */
+  milestones: MilestoneStatus[];
   blind75: {
     categories: ChecklistCategory[];
   };
@@ -176,9 +182,17 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     earnedFreeze: allRecords.some((r) => r.earnedFreeze),
   };
   const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isBlind75Problem));
-  const achievements = achievementStatuses({ solved, ...streakRecords }, state.achievements, now);
+  const milestones = milestoneStatuses(state.milestones, today);
+  const achievements = achievementStatuses({ solved, milestones, ...streakRecords }, state.achievements, now);
 
-  return { onboarded: state.settings.onboardedAt !== null, tracks, blind75, achievements };
+  return {
+    onboarded: state.settings.onboardedAt !== null,
+    today,
+    tracks,
+    milestones,
+    blind75,
+    achievements,
+  };
 }
 
 /**
