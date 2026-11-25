@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -393,6 +393,131 @@ describe("server", () => {
     });
   });
 
+  describe("settings", () => {
+    const form = {
+      projectRepo: "prettyrad-wav/fair-schedule",
+      githubToken: "github_pat_abc123",
+      milestones: { mvp: "2099-01-31", firstUser: "2099-03-15", pivotCheckpoint: null },
+      commitments: [
+        { track: "project", target: 4, period: "week" },
+        { track: "networking", target: 2, period: "month" },
+        { track: "application", target: 7, period: "week" },
+        { track: "interviewPrep", target: 5, period: "week" },
+      ],
+      location: { place: "Tampa, FL", searchRadiusMiles: 25, remotePreference: "any" },
+    };
+
+    beforeEach(async () => {
+      await send("POST", "/api/onboarding", form);
+    });
+
+    it("changes the location, search radius and remote preference", async () => {
+      const location = { place: "Miami, FL", searchRadiusMiles: 50, remotePreference: "remote" };
+
+      const response = await send("PUT", "/api/settings/location", location);
+
+      expect(response.status).toBe(200);
+      expect((await readDataFile("settings.json")).location).toEqual(location);
+      expect((await response.json()).location).toEqual(location);
+    });
+
+    it("rejects a location with onboarding's checks, saving nothing", async () => {
+      const response = await send("PUT", "/api/settings/location", { place: " ", searchRadiusMiles: 0 });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual([
+        "Enter your city or area.",
+        "The search radius must be a whole number of miles from 1 to 500.",
+        "Choose a remote preference.",
+      ]);
+      expect((await readDataFile("settings.json")).location).toEqual(form.location);
+    });
+
+    it("links a different project repo from a pasted GitHub URL", async () => {
+      const response = await send("PUT", "/api/settings/project-repo", {
+        projectRepo: "https://github.com/prettyrad-wav/tide-tables.git",
+      });
+
+      expect(response.status).toBe(200);
+      const projectRepo = { owner: "prettyrad-wav", name: "tide-tables" };
+      expect((await readDataFile("settings.json")).projectRepo).toEqual(projectRepo);
+      expect((await response.json()).projectRepo).toEqual(projectRepo);
+    });
+
+    it("rejects a project repo with onboarding's checks, keeping the linked one", async () => {
+      for (const projectRepo of ["not a repo", ""]) {
+        const response = await send("PUT", "/api/settings/project-repo", { projectRepo });
+        expect(response.status).toBe(400);
+      }
+      expect((await readDataFile("settings.json")).projectRepo).toEqual({ owner: "prettyrad-wav", name: "fair-schedule" });
+    });
+
+    it("unlinks the project repo", async () => {
+      const response = await send("DELETE", "/api/settings/project-repo");
+
+      expect(response.status).toBe(200);
+      expect((await readDataFile("settings.json")).projectRepo).toBeNull();
+      expect((await response.json()).projectRepo).toBeNull();
+    });
+
+    it("replaces the GitHub token in .env, and never sends it back in full", async () => {
+      const response = await send("PUT", "/api/settings/github-token", { githubToken: " github_pat_new789xyz " });
+
+      expect(response.status).toBe(200);
+      expect(await readFile(join(repoDir, ".env"), "utf8")).toBe("GITHUB_TOKEN=github_pat_new789xyz\n");
+      const body = await response.text();
+      expect(body).not.toContain("github_pat");
+      expect(JSON.parse(body).githubToken).toEqual({ endsWith: "9xyz" });
+    });
+
+    it("rejects a token with onboarding's checks, keeping the saved one", async () => {
+      for (const githubToken of ["two words", ""]) {
+        const response = await send("PUT", "/api/settings/github-token", { githubToken });
+        expect(response.status).toBe(400);
+      }
+      expect(await readFile(join(repoDir, ".env"), "utf8")).toBe("GITHUB_TOKEN=github_pat_abc123\n");
+    });
+
+    it("removes the GitHub token, keeping .env's other lines", async () => {
+      await writeFile(join(repoDir, ".env"), "OTHER=1\nGITHUB_TOKEN=github_pat_abc123\n");
+
+      const response = await send("DELETE", "/api/settings/github-token");
+
+      expect(response.status).toBe(200);
+      expect(await readFile(join(repoDir, ".env"), "utf8")).toBe("OTHER=1\n");
+      expect((await response.json()).githubToken).toBeNull();
+    });
+
+    it("deletes .env when the token was all it held", async () => {
+      await send("DELETE", "/api/settings/github-token");
+
+      expect(existsSync(join(repoDir, ".env"))).toBe(false);
+    });
+
+    it("shows the current settings with the token hidden", async () => {
+      const response = await fetch(`${baseUrl}/api/settings`);
+
+      expect(response.status).toBe(200);
+      // "github_pat_abc123" is 17 characters: long enough to show its last 4.
+      expect(await response.json()).toEqual({
+        projectRepo: { owner: "prettyrad-wav", name: "fair-schedule" },
+        githubToken: { endsWith: "c123" },
+        location: form.location,
+      });
+    });
+  });
+
+  it("can't change settings before onboarding is done", async () => {
+    const response = await send("PUT", "/api/settings/location", {
+      place: "Miami, FL",
+      searchRadiusMiles: 50,
+      remotePreference: "remote",
+    });
+
+    expect(response.status).toBe(409);
+    expect((await readDataFile("settings.json")).location).toBeUndefined();
+  });
+
   describe("a job-hunt repo saved by an older version of jobif", () => {
     /** Overwrites a data file with exactly `contents`, as an older jobif would have saved it. */
     async function writeOldDataFile(name: string, contents: object) {
@@ -461,5 +586,42 @@ describe("server", () => {
     const settings = await readDataFile("settings.json");
 
     expect(settings.timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  });
+});
+
+describe("serving the dashboard", () => {
+  let tempDir: string;
+  let server: Server;
+  let baseUrl: string;
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), "jobif-"));
+    const repoDir = join(tempDir, "my-job-hunt");
+    await createJobHuntRepo(repoDir);
+    // A stand-in for the built dashboard.
+    const clientDir = join(tempDir, "client");
+    await mkdir(clientDir);
+    await writeFile(join(clientDir, "index.html"), "<div id=root></div>");
+    server = createApp(repoDir, { clientDir }).listen(0);
+    await new Promise((resolve) => server.once("listening", resolve));
+    baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterEach(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("answers any page's URL with the dashboard, so a refresh on /settings still works", async () => {
+    const response = await fetch(`${baseUrl}/settings`);
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("<div id=root></div>");
+  });
+
+  it("still answers an unknown API path with a 404, not the dashboard", async () => {
+    const response = await fetch(`${baseUrl}/api/nope`);
+
+    expect(response.status).toBe(404);
   });
 });

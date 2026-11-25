@@ -25,7 +25,6 @@ export function ProjectTips() {
           in an interview.
         </li>
       </ul>
-      <p>You can still set target dates now, for the project you're about to pick.</p>
     </aside>
   );
 }
