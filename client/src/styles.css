@@ -162,17 +162,21 @@ main {
   color: #777;
 }
 
-.onboarding {
+/* Settings reuses onboarding's form look. */
+.onboarding,
+.settings {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.onboarding h2 {
+.onboarding h2,
+.settings h2 {
   margin: 0;
 }
 
-.onboarding fieldset {
+.onboarding fieldset,
+.settings fieldset {
   background: white;
   border: 2px solid #e5e5e5;
   border-radius: 16px;
@@ -180,13 +184,54 @@ main {
   margin: 0;
 }
 
-.onboarding legend {
+.onboarding legend,
+.settings legend {
   font-weight: 700;
   padding: 0 4px;
 }
 
-.onboarding .field {
+.onboarding .field,
+.settings .field {
   margin: 12px 0;
+}
+
+.settings p {
+  margin: 0;
+}
+
+.settings fieldset > p {
+  margin-bottom: 8px;
+}
+
+.settings .actions,
+.nav-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.nav-bar {
+  margin-bottom: 16px;
+}
+
+.nav-bar a {
+  color: #555;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 6px 12px;
+  border-radius: 10px;
+}
+
+/* NavLink adds "active" to the link for the page that's showing. */
+.nav-bar a.active {
+  background: #e5e5e5;
+  color: #222;
+}
+
+.saved {
+  color: #3a8a00;
+  font-weight: 600;
 }
 
 .onboarding .track-name {
@@ -196,7 +241,9 @@ main {
 }
 
 .onboarding input[type="text"],
-.onboarding input[type="password"] {
+.onboarding input[type="password"],
+.settings input[type="text"],
+.settings input[type="password"] {
   width: min(22em, 100%);
 }
 
