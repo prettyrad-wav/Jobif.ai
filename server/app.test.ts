@@ -257,14 +257,227 @@ describe("server", () => {
 
   it("sets a Commitment on a Track that doesn't count its actions yet", async () => {
     await setTimeZone("UTC");
-    const response = await send("PUT", "/api/commitments/networking", { target: 2, period: "month" });
+    const response = await send("PUT", "/api/commitments/application", { target: 2, period: "month" });
 
     expect(response.status).toBe(200);
     expect((await readDataFile("commitments.json")).commitments).toEqual([
-      { track: "networking", target: 2, period: "month", startsOn: "2026-11-01" },
+      { track: "application", target: 2, period: "month", startsOn: "2026-11-01" },
     ]);
-    const networking = (await response.json()).tracks.find((t: { track: string }) => t.track === "networking");
-    expect(networking).toMatchObject({ commitment: { target: 2, period: "month" }, progress: null, streak: null });
+    const application = (await response.json()).tracks.find((t: { track: string }) => t.track === "application");
+    expect(application).toMatchObject({ commitment: { target: 2, period: "month" }, progress: null, streak: null });
+  });
+
+  describe("Events", () => {
+    beforeEach(() => setTimeZone("UTC"));
+
+    const tampaJs = {
+      name: "Tampa JS Meetup",
+      startsAt: "2026-11-26T18:30",
+      location: "Embarc Collective, Tampa",
+      url: "https://www.meetup.com/tampa-js/events/1",
+    };
+
+    it("adds an Event by hand, not going yet", async () => {
+      const response = await send("POST", "/api/events", tampaJs);
+
+      expect(response.status).toBe(200);
+      const { events } = await readDataFile("events.json");
+      expect(events).toEqual([{ id: expect.any(String), ...tampaJs, status: "notGoing", debrief: null }]);
+      const evaluation = await response.json();
+      expect(evaluation.events).toEqual([{ ...events[0], calendarUrl: expect.stringContaining("calendar.google.com"), isPast: false }]);
+    });
+
+    it("saves a blank location and link as none", async () => {
+      await send("POST", "/api/events", { ...tampaJs, location: " ", url: "" });
+
+      expect((await readDataFile("events.json")).events[0]).toMatchObject({ location: null, url: null });
+    });
+
+    it("rejects an Event without a name or a real date and time, or with a link that isn't a web address, saving nothing", async () => {
+      const response = await send("POST", "/api/events", { name: " ", startsAt: "2026-02-30T18:30", url: "javascript:alert(1)" });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual([
+        "Give the Event a name.",
+        "Enter when the Event starts, with a date and a time.",
+        "The Event's link must be a web address starting with http:// or https://.",
+      ]);
+      expect((await readDataFile("events.json")).events).toEqual([]);
+    });
+
+    /** Adds `tampaJs` (or the given Event) and returns its id. */
+    async function addEvent(details = tampaJs): Promise<string> {
+      const before = (await readDataFile("events.json")).events.length;
+      await send("POST", "/api/events", details);
+      return (await readDataFile("events.json")).events[before].id;
+    }
+
+    it("marks an Event going, and back to not going", async () => {
+      const id = await addEvent();
+
+      const going = await send("PUT", `/api/events/${id}/going`, { going: true });
+      expect(going.status).toBe(200);
+      expect((await readDataFile("events.json")).events[0].status).toBe("going");
+      expect((await going.json()).events[0].status).toBe("going");
+
+      await send("PUT", `/api/events/${id}/going`, { going: false });
+      expect((await readDataFile("events.json")).events[0].status).toBe("notGoing");
+    });
+
+    it("can't stop going to an Event once its date has passed, so its Event Debrief can't be skipped", async () => {
+      const id = await addEvent({ ...tampaJs, startsAt: "2026-11-24T18:30" });
+      await send("PUT", `/api/events/${id}/going`, { going: true });
+
+      const response = await send("PUT", `/api/events/${id}/going`, { going: false });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual([
+        "This Event has passed, so it can't be changed to not going. Say whether you went in its Event Debrief.",
+      ]);
+      expect((await readDataFile("events.json")).events[0].status).toBe("going");
+    });
+
+    it("marks a past Event going, so one added afterwards can still be debriefed", async () => {
+      const id = await addEvent({ ...tampaJs, startsAt: "2026-11-24T18:30" });
+
+      const response = await send("PUT", `/api/events/${id}/going`, { going: true });
+
+      expect(response.status).toBe(200);
+      expect((await response.json()).pendingDebriefs.map((e: { id: string }) => e.id)).toEqual([id]);
+    });
+
+    it("can't mark an Event that doesn't exist as going", async () => {
+      const response = await send("PUT", "/api/events/no-such-event/going", { going: true });
+
+      expect(response.status).toBe(404);
+    });
+
+    it("rejects a going answer that isn't true or false", async () => {
+      const id = await addEvent();
+
+      const response = await send("PUT", `/api/events/${id}/going`, { going: "yes" });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual(["Say whether you're going with true or false."]);
+      expect((await readDataFile("events.json")).events[0].status).toBe("notGoing");
+    });
+
+    describe("Event Debrief", () => {
+      // Server time is Wednesday 25 November, so this Event was yesterday.
+      const yesterday = { ...tampaJs, startsAt: "2026-11-24T18:30" };
+      const answers = { attended: true, peopleTalkedTo: 4, exchangedContactInfo: true, leadsOrOffers: false, notes: "Met a recruiter from Acme." };
+
+      async function wentYesterday(): Promise<string> {
+        const id = await addEvent(yesterday);
+        await send("PUT", `/api/events/${id}/going`, { going: true });
+        return id;
+      }
+
+      it("is pending after a going Event's date", async () => {
+        const id = await wentYesterday();
+
+        const evaluation = await (await fetch(`${baseUrl}/api/evaluation`)).json();
+        expect(evaluation.pendingDebriefs.map((e: { id: string }) => e.id)).toEqual([id]);
+      });
+
+      it("saves the answers, ends the block, counts the Event toward the Networking Commitment and earns Showed Up", async () => {
+        await send("PUT", "/api/commitments/networking", { target: 2, period: "month" });
+        const id = await wentYesterday();
+
+        const response = await send("PUT", `/api/events/${id}/debrief`, answers);
+
+        expect(response.status).toBe(200);
+        expect((await readDataFile("events.json")).events[0].debrief).toEqual({ ...answers, completedAt: "2026-11-25T12:00:00.000Z" });
+        const evaluation = await response.json();
+        expect(evaluation.pendingDebriefs).toEqual([]);
+        const networking = evaluation.tracks.find((t: { track: string }) => t.track === "networking");
+        expect(networking.progress).toMatchObject({ done: 1, target: 2 });
+        expect(evaluation.achievements.find((a: { id: string }) => a.id === "showedUp")).toMatchObject({ isNew: true });
+        expect((await readDataFile("achievements.json")).achievements.map((a: { id: string }) => a.id)).toEqual(["showedUp"]);
+      });
+
+      it("doesn't count an Event the job seeker didn't go to, and keeps no meeting details for it", async () => {
+        await send("PUT", "/api/commitments/networking", { target: 2, period: "month" });
+        const id = await wentYesterday();
+
+        const response = await send("PUT", `/api/events/${id}/debrief`, { ...answers, attended: false, notes: "Got sick." });
+
+        expect((await readDataFile("events.json")).events[0].debrief).toEqual({
+          attended: false,
+          peopleTalkedTo: 0,
+          exchangedContactInfo: false,
+          leadsOrOffers: false,
+          notes: "Got sick.",
+          completedAt: "2026-11-25T12:00:00.000Z",
+        });
+        const evaluation = await response.json();
+        expect(evaluation.pendingDebriefs).toEqual([]);
+        expect(evaluation.tracks.find((t: { track: string }) => t.track === "networking").progress.done).toBe(0);
+      });
+
+      it("needs only whether they went: the other answers default to none", async () => {
+        const id = await wentYesterday();
+
+        const response = await send("PUT", `/api/events/${id}/debrief`, { attended: true });
+
+        expect(response.status).toBe(200);
+        expect((await readDataFile("events.json")).events[0].debrief).toEqual({
+          attended: true,
+          peopleTalkedTo: 0,
+          exchangedContactInfo: false,
+          leadsOrOffers: false,
+          notes: "",
+          completedAt: "2026-11-25T12:00:00.000Z",
+        });
+      });
+
+      it("rejects answers that aren't filled in properly, saving nothing", async () => {
+        const id = await wentYesterday();
+
+        const response = await send("PUT", `/api/events/${id}/debrief`, {
+          attended: "yes",
+          peopleTalkedTo: -1,
+          exchangedContactInfo: "no",
+          leadsOrOffers: 1,
+        });
+
+        expect(response.status).toBe(400);
+        expect((await response.json()).errors).toEqual([
+          "Say whether you went to the Event.",
+          "The number of people you talked to must be a whole number, 0 or more.",
+          "Say whether you exchanged contact info with anyone with true or false.",
+          "Say whether any leads or offers came out of it with true or false.",
+        ]);
+        expect((await readDataFile("events.json")).events[0].debrief).toBeNull();
+      });
+
+      it("can be edited after it's filled in, and the change counts", async () => {
+        await send("PUT", "/api/commitments/networking", { target: 2, period: "month" });
+        const id = await wentYesterday();
+        await send("PUT", `/api/events/${id}/debrief`, { ...answers, attended: false });
+        now = new Date("2026-11-26T08:00:00Z");
+
+        const response = await send("PUT", `/api/events/${id}/debrief`, answers);
+
+        expect(response.status).toBe(200);
+        expect((await readDataFile("events.json")).events[0].debrief).toEqual({ ...answers, completedAt: "2026-11-26T08:00:00.000Z" });
+        const networking = (await response.json()).tracks.find((t: { track: string }) => t.track === "networking");
+        expect(networking.progress.done).toBe(1);
+      });
+
+      it("can't be filled in for an Event they weren't going to, or one that hasn't happened yet", async () => {
+        const notGoing = await addEvent(yesterday);
+        const upcoming = await addEvent(tampaJs);
+        await send("PUT", `/api/events/${upcoming}/going`, { going: true });
+
+        for (const id of [notGoing, upcoming]) {
+          const response = await send("PUT", `/api/events/${id}/debrief`, answers);
+          expect(response.status).toBe(409);
+        }
+        const debriefs = (await readDataFile("events.json")).events.map((e: { debrief: unknown }) => e.debrief);
+        expect(debriefs).toEqual([null, null]);
+      });
+    });
   });
 
   describe("onboarding", () => {

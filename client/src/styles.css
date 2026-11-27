@@ -358,3 +358,115 @@ button.primary:disabled {
     animation: none;
   }
 }
+
+.events-section,
+.debrief {
+  background: white;
+  border: 2px solid #e5e5e5;
+  border-radius: 16px;
+  padding: 16px;
+  margin-top: 24px;
+}
+
+.events-section h2,
+.debrief h2 {
+  margin: 0 0 8px;
+}
+
+.events {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+
+.event {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid #eee;
+}
+
+.event-details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.event-details span,
+.event-outcome {
+  color: #777;
+  font-size: 0.9rem;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #777;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.add-event,
+.debrief {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.add-event {
+  margin-top: 16px;
+}
+
+.add-event h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.add-event input[type="text"],
+.add-event input[type="url"],
+.debrief textarea {
+  width: min(22em, 100%);
+}
+
+.debrief fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.debrief legend {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.debrief label:has(textarea) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.event-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.debrief-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.event .debrief {
+  margin-top: 0;
+  width: 100%;
+}

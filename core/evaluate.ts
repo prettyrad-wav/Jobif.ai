@@ -10,6 +10,7 @@ import {
 } from "./achievements.ts";
 import { BLIND_75, isBlind75Problem, neetCodeUrl } from "./blind75.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
+import { eventDate, googleCalendarUrl, isAttended, isDebriefPending, isPast, type Event } from "./events.ts";
 import {
   isInPeriod,
   localDate,
@@ -41,6 +42,7 @@ export interface JobHuntState {
   settings: Settings;
   commitments: Commitment[];
   solvedProblems: SolvedProblem[];
+  events: Event[];
   /** The Achievements recorded as earned so far. */
   achievements: EarnedAchievement[];
 }
@@ -96,6 +98,14 @@ export interface ChecklistCategory {
   problems: ChecklistProblem[];
 }
 
+/** An Event as the dashboard shows it. `extends` copies in every field of Event, then adds these. */
+export interface ListedEvent extends Event {
+  /** Opens Google Calendar with the Event filled in, for when the job seeker marks it going. */
+  calendarUrl: string;
+  /** Whether its date has passed in the job seeker's time zone. */
+  isPast: boolean;
+}
+
 export interface Evaluation {
   /** False until the job seeker finishes onboarding, which the dashboard shows first. */
   onboarded: boolean;
@@ -105,6 +115,10 @@ export interface Evaluation {
   };
   /** Every Achievement in this version, earned or not, in trophy-shelf order. */
   achievements: AchievementStatus[];
+  /** Every Event, soonest first. */
+  events: ListedEvent[];
+  /** Going Events whose date has passed and whose Event Debrief isn't filled in. The dashboard blocks until there are none. */
+  pendingDebriefs: ListedEvent[];
 }
 
 export function evaluate(state: JobHuntState, now: Date): Evaluation {
@@ -176,9 +190,17 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     earnedFreeze: allRecords.some((r) => r.earnedFreeze),
   };
   const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isBlind75Problem));
-  const achievements = achievementStatuses({ solved, ...streakRecords }, state.achievements, now);
+  const eventsAttended = state.events.filter(isAttended).length;
+  const achievements = achievementStatuses({ solved, eventsAttended, ...streakRecords }, state.achievements, now);
 
-  return { onboarded: state.settings.onboardedAt !== null, tracks, blind75, achievements };
+  // `[...state.events]` copies the list first, because `sort` reorders the list it's called on.
+  // "YYYY-MM-DDTHH:mm" strings sort in time order, like LocalDates do.
+  const events = [...state.events]
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+    .map((e) => ({ ...e, calendarUrl: googleCalendarUrl(e, timeZone), isPast: isPast(e, today) }));
+  const pendingDebriefs = events.filter((e) => isDebriefPending(e, today));
+
+  return { onboarded: state.settings.onboardedAt !== null, tracks, blind75, achievements, events, pendingDebriefs };
 }
 
 /**
@@ -245,6 +267,10 @@ function actionDates(state: JobHuntState, track: Track, timeZone: string): Local
   switch (track) {
     case "interviewPrep":
       return state.solvedProblems.map((p) => localDate(new Date(p.solvedAt), timeZone));
+    case "networking":
+      // An Event counts on the day it happened, once its Event Debrief says the job seeker went.
+      // `startsAt` is already a time in their zone, so no time-zone conversion is needed.
+      return state.events.filter(isAttended).map(eventDate);
     default:
       // The other Tracks start counting in their own slices.
       return [];

@@ -3,8 +3,9 @@ import type { Evaluation } from "../../../core/evaluate.ts";
 import type { RemotePreference } from "../../../core/onboarding.ts";
 import type { PeriodKind } from "../../../core/period.ts";
 import { TRACK_NAMES, TRACKS, type Track } from "../../../core/tracks.ts";
-import { ApiError, completeOnboarding } from "../api.ts";
+import { completeOnboarding, errorMessages } from "../api.ts";
 import { CommitmentInputs } from "../components/CommitmentInputs.tsx";
+import { ErrorList } from "../components/ErrorList.tsx";
 import { GitHubTokenHelp } from "../components/GitHubTokenHelp.tsx";
 import { PivotCheckpointField } from "../components/PivotCheckpointField.tsx";
 import { ProjectTips } from "../components/ProjectTips.tsx";
@@ -74,7 +75,7 @@ export function OnboardingPage({
       });
       onDone(evaluation);
     } catch (error) {
-      setErrors(error instanceof ApiError && error.errors.length > 0 ? error.errors : [String(error)]);
+      setErrors(errorMessages(error));
       setSaving(false);
     }
   }
@@ -200,13 +201,7 @@ export function OnboardingPage({
         <PivotCheckpointField value={pivotCheckpoint} onChange={setPivotCheckpoint} />
       </fieldset>
 
-      {errors.length > 0 && (
-        <ul className="error" role="alert">
-          {errors.map((error) => (
-            <li key={error}>{error}</li>
-          ))}
-        </ul>
-      )}
+      <ErrorList errors={errors} />
       <button type="submit" className="primary" disabled={saving}>
         {saving ? "Saving…" : "Start my job hunt"}
       </button>

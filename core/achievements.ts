@@ -1,5 +1,5 @@
 // Achievements: permanent awards, each one separate, with no levels. The full list and
-// triggers are in docs/achievements.md; this slice has the Interview Prep and Streak ones.
+// triggers are in docs/achievements.md. So far there are the Networking, Interview Prep and Streak ones.
 
 import { BLIND_75 } from "./blind75.ts";
 import type { PeriodKind } from "./period.ts";
@@ -49,6 +49,8 @@ export interface StreakRecords {
 export interface AchievementFacts extends StreakRecords {
   /** The slugs of the Blind 75 problems checked off. A `ReadonlySet` is a Set that can't be changed. */
   solved: ReadonlySet<string>;
+  /** How many Events an Event Debrief confirmed the job seeker went to. */
+  eventsAttended: number;
 }
 
 const BLIND_75_SIZE = BLIND_75.reduce((total, category) => total + category.problems.length, 0);
@@ -64,6 +66,16 @@ type Achievement = AchievementDefinition & { isEarned: (facts: AchievementFacts)
 
 /** Every Achievement, in the order the dashboard shows them. */
 const ACHIEVEMENTS: readonly Achievement[] = [
+  {
+    id: "showedUp",
+    name: "Showed Up",
+    description: "Go to your first Event, and say so in its Event Debrief.",
+    track: "networking",
+    isEarned: (facts) => facts.eventsAttended >= 1,
+  },
+  regularAchievement(5),
+  regularAchievement(10),
+  regularAchievement(25),
   {
     id: "firstSolve",
     name: "First Solve",
@@ -106,6 +118,17 @@ const ACHIEVEMENTS: readonly Achievement[] = [
     isEarned: (facts) => facts.earnedFreeze,
   },
 ];
+
+/** Regular (5), (10) or (25): earned for going to `needed` Events. */
+function regularAchievement(needed: number): Achievement {
+  return {
+    id: `regular${needed}`,
+    name: `Regular (${needed})`,
+    description: `Go to ${needed} Events.`,
+    track: "networking",
+    isEarned: (facts) => facts.eventsAttended >= needed,
+  };
+}
 
 /**
  * A Streak Achievement, earned when any Track's Streak reaches `needed` Periods in a row.

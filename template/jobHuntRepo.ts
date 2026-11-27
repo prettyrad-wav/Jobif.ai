@@ -1,12 +1,14 @@
 // The job-hunt repo's file format. This is a public contract between package
 // versions (ADR 0002): changing a file's shape needs a new schemaVersion and a migration.
 
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { EarnedAchievement } from "../core/achievements.ts";
 import { withCommitmentChange, type CommitmentChange } from "../core/commitments.ts";
 import type { JobHuntState, SolvedProblem } from "../core/evaluate.ts";
+import type { Event, EventDebrief, NewEvent } from "../core/events.ts";
 import type { Milestone, Onboarding } from "../core/onboarding.ts";
 import { localDate, weekContaining } from "../core/period.ts";
 
@@ -113,6 +115,7 @@ export async function readJobHuntState(dir: string, now: Date): Promise<JobHuntS
     },
     commitments: files["commitments.json"].commitments,
     solvedProblems: files["interview-prep.json"].solvedProblems,
+    events: files["events.json"].events,
     achievements: files["achievements.json"].achievements,
   };
 }
@@ -188,6 +191,31 @@ async function saveGitHubToken(dir: string, token: string): Promise<void> {
   // `mode` only applies when the file is created, so chmod covers a .env that already existed.
   await writeFile(path, contents, { mode: 0o600 });
   await chmod(path, 0o600);
+}
+
+/** Adds an Event the job seeker entered by hand, not going yet. */
+export async function addEvent(dir: string, newEvent: NewEvent): Promise<void> {
+  // A random id, so Events added here and by the discovery skill never clash.
+  const event: Event = { id: randomUUID(), ...newEvent, status: "notGoing", debrief: null };
+  await updateDataFile(dir, "events.json", (file) => ({ ...file, events: [...file.events, event] }));
+}
+
+/** Saves whether the job seeker is going to the Event with `id`. */
+export async function setGoing(dir: string, id: string, going: boolean): Promise<void> {
+  await updateEvent(dir, id, (event) => ({ ...event, status: going ? "going" : "notGoing" }));
+}
+
+/** Saves the Event Debrief for the Event with `id`, replacing any earlier one. */
+export async function saveDebrief(dir: string, id: string, debrief: EventDebrief): Promise<void> {
+  await updateEvent(dir, id, (event) => ({ ...event, debrief }));
+}
+
+/** Changes the Event with `id` in events.json, leaving the others as they are. */
+async function updateEvent(dir: string, id: string, change: (event: Event) => Event): Promise<void> {
+  await updateDataFile(dir, "events.json", (file) => ({
+    ...file,
+    events: file.events.map((e: Event) => (e.id === id ? change(e) : e)),
+  }));
 }
 
 /** Checks off a Blind 75 problem. Checking it off again keeps the original date. */
