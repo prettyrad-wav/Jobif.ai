@@ -30,12 +30,6 @@ export interface OnboardingMilestones {
   pivotCheckpoint: LocalDate | null;
 }
 
-/** One entry in milestones.json. Milestone check-ins (Slice 6) will add hit dates and reschedules. */
-export interface Milestone {
-  kind: "mvp" | "firstUser" | "pivotCheckpoint";
-  targetDate: LocalDate;
-}
-
 /** Everything a valid onboarding form holds, ready to save. */
 export interface Onboarding {
   /** Null when the job seeker doesn't have a project yet. */
@@ -78,7 +72,7 @@ export function parseOnboarding(body: any, today: LocalDate): OnboardingResult {
 // GitHub's rules: owners are letters, digits and single hyphens; repo names also allow "." and "_".
 const GITHUB_REPO = /^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/;
 
-function parseProjectRepo(value: unknown, errors: string[]): RepoRef | null {
+export function parseProjectRepo(value: unknown, errors: string[]): RepoRef | null {
   if (value === null || value === undefined || (typeof value === "string" && value.trim() === "")) {
     return null;
   }
@@ -90,7 +84,7 @@ function parseProjectRepo(value: unknown, errors: string[]): RepoRef | null {
   return { owner: match[1], name: match[2] };
 }
 
-function parseGitHubToken(value: unknown, errors: string[]): string | null {
+export function parseGitHubToken(value: unknown, errors: string[]): string | null {
   const token = typeof value === "string" ? value.trim() : "";
   if (token === "") return null;
   // The token is saved as one line of .env, so anything with spaces or line breaks
@@ -105,7 +99,7 @@ function parseGitHubToken(value: unknown, errors: string[]): string | null {
 const REMOTE_PREFERENCES: readonly RemotePreference[] = ["onsite", "hybrid", "remote", "any"];
 const MAX_SEARCH_RADIUS_MILES = 500;
 
-function parseLocation(value: any, errors: string[]): Location {
+export function parseLocation(value: any, errors: string[]): Location {
   const place = typeof value?.place === "string" ? value.place.trim() : "";
   if (place === "") errors.push("Enter your city or area.");
 

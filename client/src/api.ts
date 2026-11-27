@@ -1,12 +1,15 @@
 // Talks to the local jobif server. Each request the dashboard makes has its own function here,
-// so components never build URLs or request bodies themselves. Every endpoint answers with a
+// so components never build URLs or request bodies themselves. Game endpoints answer with a
 // fresh Evaluation, so after any change the dashboard can redraw from what comes back.
+// Settings endpoints answer with the saved settings instead, since they don't change the game.
 
 // `import type` brings in only the types: none of core's code ends up in the browser bundle from these lines.
 import type { CommitmentChange } from "../../core/commitments.ts";
 import type { Evaluation } from "../../core/evaluate.ts";
 import type { EventDebrief, NewEvent } from "../../core/events.ts";
+import type { MilestoneKind } from "../../core/milestones.ts";
 import type { Location } from "../../core/onboarding.ts";
+import type { SettingsView } from "../../core/settings.ts";
 
 /**
  * The onboarding form as the dashboard sends it. The server checks every field, so the values
@@ -32,6 +35,16 @@ export function completeOnboarding(form: OnboardingForm): Promise<Evaluation> {
 /** Sets a Track's Commitment, or changes it from the next Period. */
 export function changeCommitment({ track, target, period }: CommitmentChange): Promise<Evaluation> {
   return requestEvaluation("PUT", `/api/commitments/${track}`, { target, period });
+}
+
+/** Marks a Milestone hit today. */
+export function hitMilestone(kind: MilestoneKind): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/milestones/${kind}/hit`);
+}
+
+/** Moves a Milestone to a new date, with an optional note on why. Earlier dates stay in its history. */
+export function rescheduleMilestone(kind: MilestoneKind, date: string, note: string): Promise<Evaluation> {
+  return requestEvaluation("POST", `/api/milestones/${kind}/reschedules`, { date, note });
 }
 
 export function checkOffProblem(slug: string): Promise<Evaluation> {
@@ -62,6 +75,31 @@ export function completeDebrief(eventId: string, answers: DebriefAnswers): Promi
   return requestEvaluation("PUT", `/api/events/${encodeURIComponent(eventId)}/debrief`, answers);
 }
 
+export function getSettings(): Promise<SettingsView> {
+  return request("GET", "/api/settings");
+}
+
+/** Links a project repo, from "owner/name" or a pasted GitHub URL. */
+export function linkProjectRepo(projectRepo: string): Promise<SettingsView> {
+  return request("PUT", "/api/settings/project-repo", { projectRepo });
+}
+
+export function unlinkProjectRepo(): Promise<SettingsView> {
+  return request("DELETE", "/api/settings/project-repo");
+}
+
+export function replaceGitHubToken(githubToken: string): Promise<SettingsView> {
+  return request("PUT", "/api/settings/github-token", { githubToken });
+}
+
+export function removeGitHubToken(): Promise<SettingsView> {
+  return request("DELETE", "/api/settings/github-token");
+}
+
+export function changeLocation(location: Location): Promise<SettingsView> {
+  return request("PUT", "/api/settings/location", location);
+}
+
 /** A request the server refused, with the error messages it sent, ready to show the job seeker. */
 export class ApiError extends Error {
   readonly errors: string[];
@@ -72,13 +110,20 @@ export class ApiError extends Error {
   }
 }
 
-/** What to show the job seeker when a request fails: the server's messages if it sent any, otherwise the error itself. */
+/** The messages to show for a failed request: the server's own, or the error itself. */
 export function errorMessages(error: unknown): string[] {
   return error instanceof ApiError && error.errors.length > 0 ? error.errors : [String(error)];
 }
 
-/** Sends a request to the server and returns the Evaluation it answers with. Throws an ApiError if the server refuses it. */
-async function requestEvaluation(method: string, path: string, body?: unknown): Promise<Evaluation> {
+function requestEvaluation(method: string, path: string, body?: unknown): Promise<Evaluation> {
+  return request<Evaluation>(method, path, body);
+}
+
+/**
+ * Sends a request to the server and returns what it answers with. Throws an ApiError if the server refuses it.
+ * `<T>` makes this "generic": the caller names the type of the answer, like `request<Evaluation>(…)`.
+ */
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
     method,
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
@@ -94,5 +139,5 @@ async function requestEvaluation(method: string, path: string, body?: unknown): 
     }
     throw new ApiError(response.status, answer.errors ?? (answer.error ? [answer.error] : []));
   }
-  return (await response.json()) as Evaluation;
+  return (await response.json()) as T;
 }

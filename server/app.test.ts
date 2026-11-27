@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -606,6 +606,262 @@ describe("server", () => {
     });
   });
 
+  describe("settings", () => {
+    const form = {
+      projectRepo: "prettyrad-wav/fair-schedule",
+      githubToken: "github_pat_abc123",
+      milestones: { mvp: "2099-01-31", firstUser: "2099-03-15", pivotCheckpoint: null },
+      commitments: [
+        { track: "project", target: 4, period: "week" },
+        { track: "networking", target: 2, period: "month" },
+        { track: "application", target: 7, period: "week" },
+        { track: "interviewPrep", target: 5, period: "week" },
+      ],
+      location: { place: "Tampa, FL", searchRadiusMiles: 25, remotePreference: "any" },
+    };
+
+    beforeEach(async () => {
+      await send("POST", "/api/onboarding", form);
+    });
+
+    it("changes the location, search radius and remote preference", async () => {
+      const location = { place: "Miami, FL", searchRadiusMiles: 50, remotePreference: "remote" };
+
+      const response = await send("PUT", "/api/settings/location", location);
+
+      expect(response.status).toBe(200);
+      expect((await readDataFile("settings.json")).location).toEqual(location);
+      expect((await response.json()).location).toEqual(location);
+    });
+
+    it("rejects a location with onboarding's checks, saving nothing", async () => {
+      const response = await send("PUT", "/api/settings/location", { place: " ", searchRadiusMiles: 0 });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual([
+        "Enter your city or area.",
+        "The search radius must be a whole number of miles from 1 to 500.",
+        "Choose a remote preference.",
+      ]);
+      expect((await readDataFile("settings.json")).location).toEqual(form.location);
+    });
+
+    it("links a different project repo from a pasted GitHub URL", async () => {
+      const response = await send("PUT", "/api/settings/project-repo", {
+        projectRepo: "https://github.com/prettyrad-wav/tide-tables.git",
+      });
+
+      expect(response.status).toBe(200);
+      const projectRepo = { owner: "prettyrad-wav", name: "tide-tables" };
+      expect((await readDataFile("settings.json")).projectRepo).toEqual(projectRepo);
+      expect((await response.json()).projectRepo).toEqual(projectRepo);
+    });
+
+    it("rejects a project repo with onboarding's checks, keeping the linked one", async () => {
+      for (const projectRepo of ["not a repo", ""]) {
+        const response = await send("PUT", "/api/settings/project-repo", { projectRepo });
+        expect(response.status).toBe(400);
+      }
+      expect((await readDataFile("settings.json")).projectRepo).toEqual({ owner: "prettyrad-wav", name: "fair-schedule" });
+    });
+
+    it("unlinks the project repo", async () => {
+      const response = await send("DELETE", "/api/settings/project-repo");
+
+      expect(response.status).toBe(200);
+      expect((await readDataFile("settings.json")).projectRepo).toBeNull();
+      expect((await response.json()).projectRepo).toBeNull();
+    });
+
+    it("replaces the GitHub token in .env, and never sends it back in full", async () => {
+      const response = await send("PUT", "/api/settings/github-token", { githubToken: " github_pat_new789xyz " });
+
+      expect(response.status).toBe(200);
+      expect(await readFile(join(repoDir, ".env"), "utf8")).toBe("GITHUB_TOKEN=github_pat_new789xyz\n");
+      const body = await response.text();
+      expect(body).not.toContain("github_pat");
+      expect(JSON.parse(body).githubToken).toEqual({ endsWith: "9xyz" });
+    });
+
+    it("rejects a token with onboarding's checks, keeping the saved one", async () => {
+      for (const githubToken of ["two words", ""]) {
+        const response = await send("PUT", "/api/settings/github-token", { githubToken });
+        expect(response.status).toBe(400);
+      }
+      expect(await readFile(join(repoDir, ".env"), "utf8")).toBe("GITHUB_TOKEN=github_pat_abc123\n");
+    });
+
+    it("removes the GitHub token, keeping .env's other lines", async () => {
+      await writeFile(join(repoDir, ".env"), "OTHER=1\nGITHUB_TOKEN=github_pat_abc123\n");
+
+      const response = await send("DELETE", "/api/settings/github-token");
+
+      expect(response.status).toBe(200);
+      expect(await readFile(join(repoDir, ".env"), "utf8")).toBe("OTHER=1\n");
+      expect((await response.json()).githubToken).toBeNull();
+    });
+
+    it("deletes .env when the token was all it held", async () => {
+      await send("DELETE", "/api/settings/github-token");
+
+      expect(existsSync(join(repoDir, ".env"))).toBe(false);
+    });
+
+    it("shows the current settings with the token hidden", async () => {
+      const response = await fetch(`${baseUrl}/api/settings`);
+
+      expect(response.status).toBe(200);
+      // "github_pat_abc123" is 17 characters: long enough to show its last 4.
+      expect(await response.json()).toEqual({
+        projectRepo: { owner: "prettyrad-wav", name: "fair-schedule" },
+        githubToken: { endsWith: "c123" },
+        location: form.location,
+      });
+    });
+  });
+
+  it("can't change settings before onboarding is done", async () => {
+    const response = await send("PUT", "/api/settings/location", {
+      place: "Miami, FL",
+      searchRadiusMiles: 50,
+      remotePreference: "remote",
+    });
+
+    expect(response.status).toBe(409);
+    expect((await readDataFile("settings.json")).location).toBeUndefined();
+  });
+
+  describe("Milestone check-ins", () => {
+    // Saved as onboarding (before check-ins existed) saved them: just a kind and a date.
+    beforeEach(async () => {
+      await setTimeZone("UTC");
+      await writeFile(
+        join(repoDir, "data", "milestones.json"),
+        JSON.stringify({
+          schemaVersion: 2,
+          milestones: [
+            { kind: "mvp", targetDate: "2026-11-25" },
+            { kind: "firstUser", targetDate: "2027-01-15" },
+          ],
+        }),
+      );
+    });
+
+    async function milestonesFile() {
+      return (await readDataFile("milestones.json")).milestones;
+    }
+
+    it("marks a due Milestone hit, saving the day and earning its Achievements", async () => {
+      const response = await send("PUT", "/api/milestones/mvp/hit");
+
+      expect(response.status).toBe(200);
+      expect((await milestonesFile())[0]).toEqual({ kind: "mvp", targetDate: "2026-11-25", hitOn: "2026-11-25" });
+      const evaluation = await response.json();
+      expect(evaluation.milestones[0]).toMatchObject({ hitOn: "2026-11-25", due: false });
+      expect(evaluation.achievements.filter((a: { isNew: boolean }) => a.isNew).map((a: { id: string }) => a.id)).toEqual([
+        "mvpShipped",
+        "rightOnTime",
+      ]);
+      expect((await readDataFile("achievements.json")).achievements.map((a: { id: string }) => a.id)).toEqual([
+        "mvpShipped",
+        "rightOnTime",
+      ]);
+    });
+
+    it("keeps the first hit date when a Milestone is marked hit twice", async () => {
+      await send("PUT", "/api/milestones/mvp/hit");
+      now = new Date("2026-11-27T12:00:00Z");
+
+      const response = await send("PUT", "/api/milestones/mvp/hit");
+
+      expect(response.status).toBe(409);
+      expect((await milestonesFile())[0].hitOn).toBe("2026-11-25");
+    });
+
+    it("reschedules a Milestone with a note, appending to its date history", async () => {
+      const first = await send("POST", "/api/milestones/mvp/reschedules", { date: "2026-12-20", note: "  Auth took longer  " });
+      now = new Date("2026-12-20T12:00:00Z");
+      await send("POST", "/api/milestones/mvp/reschedules", { date: "2027-01-05" });
+
+      expect(first.status).toBe(200);
+      expect((await milestonesFile())[0]).toEqual({
+        kind: "mvp",
+        targetDate: "2026-11-25",
+        reschedules: [
+          { date: "2026-12-20", note: "Auth took longer", rescheduledOn: "2026-11-25" },
+          { date: "2027-01-05", note: null, rescheduledOn: "2026-12-20" },
+        ],
+      });
+    });
+
+    it("won't reschedule a Milestone that isn't due yet", async () => {
+      const response = await send("POST", "/api/milestones/firstUser/reschedules", { date: "2027-02-01" });
+
+      expect(response.status).toBe(409);
+      expect((await milestonesFile())[1]).toEqual({ kind: "firstUser", targetDate: "2027-01-15" });
+    });
+
+    it("marks an MVP or First User Milestone hit early, before it's due", async () => {
+      const response = await send("PUT", "/api/milestones/firstUser/hit");
+
+      expect(response.status).toBe(200);
+      expect((await milestonesFile())[1].hitOn).toBe("2026-11-25");
+    });
+
+    it("won't mark the Pivot Checkpoint reached before its date", async () => {
+      const milestones = [...(await milestonesFile()), { kind: "pivotCheckpoint", targetDate: "2027-06-01" }];
+      await writeFile(join(repoDir, "data", "milestones.json"), JSON.stringify({ schemaVersion: 2, milestones }));
+
+      const early = await send("PUT", "/api/milestones/pivotCheckpoint/hit");
+      now = new Date("2027-06-01T12:00:00Z");
+      const onTheDay = await send("PUT", "/api/milestones/pivotCheckpoint/hit");
+
+      expect(early.status).toBe(409);
+      expect(onTheDay.status).toBe(200);
+      expect((await milestonesFile())[2].hitOn).toBe("2027-06-01");
+    });
+
+    it("earns Comeback for hitting a rescheduled Milestone", async () => {
+      await send("POST", "/api/milestones/mvp/reschedules", { date: "2026-12-01" });
+      now = new Date("2026-12-01T12:00:00Z");
+
+      const evaluation = await (await send("PUT", "/api/milestones/mvp/hit")).json();
+
+      const earned = evaluation.achievements.filter((a: { earnedAt: string | null }) => a.earnedAt).map((a: { id: string }) => a.id);
+      expect(earned).toEqual(["mvpShipped", "comeback"]);
+    });
+
+    it("rejects a reschedule to today or earlier, or to a date that isn't real", async () => {
+      for (const date of ["2026-11-25", "2026-11-01", "2027-02-30", "soon", undefined]) {
+        const response = await send("POST", "/api/milestones/mvp/reschedules", { date });
+        expect(response.status).toBe(400);
+        expect((await response.json()).error).toEqual(expect.any(String));
+      }
+      expect((await milestonesFile())[0]).toEqual({ kind: "mvp", targetDate: "2026-11-25" });
+    });
+
+    it("rejects a note that isn't text", async () => {
+      const response = await send("POST", "/api/milestones/mvp/reschedules", { date: "2026-12-20", note: 42 });
+
+      expect(response.status).toBe(400);
+    });
+
+    it("won't reschedule a Milestone that's already hit", async () => {
+      await send("PUT", "/api/milestones/mvp/hit");
+
+      const response = await send("POST", "/api/milestones/mvp/reschedules", { date: "2026-12-20" });
+
+      expect(response.status).toBe(409);
+      expect((await milestonesFile())[0].reschedules).toBeUndefined();
+    });
+
+    it("rejects a Milestone that isn't set or doesn't exist", async () => {
+      expect((await send("PUT", "/api/milestones/pivotCheckpoint/hit")).status).toBe(404);
+      expect((await send("PUT", "/api/milestones/promotion/hit")).status).toBe(404);
+      expect((await send("POST", "/api/milestones/promotion/reschedules", { date: "2026-12-20" })).status).toBe(404);
+    });
+  });
+
   describe("a job-hunt repo saved by an older version of jobif", () => {
     /** Overwrites a data file with exactly `contents`, as an older jobif would have saved it. */
     async function writeOldDataFile(name: string, contents: object) {
@@ -674,5 +930,42 @@ describe("server", () => {
     const settings = await readDataFile("settings.json");
 
     expect(settings.timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  });
+});
+
+describe("serving the dashboard", () => {
+  let tempDir: string;
+  let server: Server;
+  let baseUrl: string;
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), "jobif-"));
+    const repoDir = join(tempDir, "my-job-hunt");
+    await createJobHuntRepo(repoDir);
+    // A stand-in for the built dashboard.
+    const clientDir = join(tempDir, "client");
+    await mkdir(clientDir);
+    await writeFile(join(clientDir, "index.html"), "<div id=root></div>");
+    server = createApp(repoDir, { clientDir }).listen(0);
+    await new Promise((resolve) => server.once("listening", resolve));
+    baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterEach(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("answers any page's URL with the dashboard, so a refresh on /settings still works", async () => {
+    const response = await fetch(`${baseUrl}/settings`);
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("<div id=root></div>");
+  });
+
+  it("still answers an unknown API path with a 404, not the dashboard", async () => {
+    const response = await fetch(`${baseUrl}/api/nope`);
+
+    expect(response.status).toBe(404);
   });
 });

@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
 import type { Evaluation } from "../../../core/evaluate.ts";
-import type { RemotePreference } from "../../../core/onboarding.ts";
 import type { PeriodKind } from "../../../core/period.ts";
 import { TRACK_NAMES, TRACKS, type Track } from "../../../core/tracks.ts";
 import { completeOnboarding, errorMessages } from "../api.ts";
 import { CommitmentInputs } from "../components/CommitmentInputs.tsx";
-import { ErrorList } from "../components/ErrorList.tsx";
+import { FormErrors } from "../components/FormErrors.tsx";
 import { GitHubTokenHelp } from "../components/GitHubTokenHelp.tsx";
+import { LocationFields, type LocationAnswers } from "../components/LocationFields.tsx";
 import { PivotCheckpointField } from "../components/PivotCheckpointField.tsx";
 import { ProjectTips } from "../components/ProjectTips.tsx";
 
@@ -17,13 +17,6 @@ const DEFAULT_COMMITMENTS: Record<Track, { target: string; period: PeriodKind }>
   application: { target: "5", period: "week" },
   interviewPrep: { target: "5", period: "week" },
 };
-
-const REMOTE_PREFERENCES: { value: RemotePreference; label: string }[] = [
-  { value: "any", label: "Open to anything" },
-  { value: "onsite", label: "On-site" },
-  { value: "hybrid", label: "Hybrid" },
-  { value: "remote", label: "Remote only" },
-];
 
 /**
  * The first-run form. The server checks every answer; this page shows what it reports.
@@ -52,9 +45,11 @@ export function OnboardingPage({
     }
     return starting;
   });
-  const [place, setPlace] = useState("");
-  const [searchRadiusMiles, setSearchRadiusMiles] = useState("25");
-  const [remotePreference, setRemotePreference] = useState<RemotePreference>("any");
+  const [location, setLocation] = useState<LocationAnswers>({
+    place: "",
+    searchRadiusMiles: "25",
+    remotePreference: "any",
+  });
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -71,7 +66,7 @@ export function OnboardingPage({
           target: Number(commitments[track].target),
           period: commitments[track].period,
         })),
-        location: { place, searchRadiusMiles: Number(searchRadiusMiles), remotePreference },
+        location: { ...location, searchRadiusMiles: Number(location.searchRadiusMiles) },
       });
       onDone(evaluation);
     } catch (error) {
@@ -120,7 +115,10 @@ export function OnboardingPage({
             </div>
           </>
         ) : (
-          <ProjectTips />
+          <>
+            <ProjectTips />
+            <p className="hint">You can still set target dates now, for the project you're about to pick.</p>
+          </>
         )}
       </fieldset>
 
@@ -159,41 +157,7 @@ export function OnboardingPage({
       <fieldset>
         <legend>4. Where you're looking</legend>
         <p>Discovery uses this to find Events and Job Leads near you.</p>
-        <div className="field">
-          <label>
-            City or area{" "}
-            <input type="text" placeholder="Tampa, FL" value={place} onChange={(e) => setPlace(e.target.value)} />
-          </label>
-        </div>
-        <div className="field">
-          <label>
-            Search radius{" "}
-            <input
-              type="number"
-              min={1}
-              max={500}
-              step={1}
-              value={searchRadiusMiles}
-              onChange={(e) => setSearchRadiusMiles(e.target.value)}
-            />{" "}
-            miles
-          </label>
-        </div>
-        <div className="field">
-          <label>
-            Remote preference{" "}
-            <select
-              value={remotePreference}
-              onChange={(e) => setRemotePreference(e.target.value as RemotePreference)}
-            >
-              {REMOTE_PREFERENCES.map(({ value, label }) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+        <LocationFields value={location} onChange={setLocation} />
       </fieldset>
 
       <fieldset>
@@ -201,7 +165,7 @@ export function OnboardingPage({
         <PivotCheckpointField value={pivotCheckpoint} onChange={setPivotCheckpoint} />
       </fieldset>
 
-      <ErrorList errors={errors} />
+      <FormErrors errors={errors} />
       <button type="submit" className="primary" disabled={saving}>
         {saving ? "Saving…" : "Start my job hunt"}
       </button>

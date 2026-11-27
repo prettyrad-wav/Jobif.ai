@@ -3,6 +3,7 @@ import type { Commitment } from "../../../core/commitments.ts";
 import type { TrackSummary } from "../../../core/evaluate.ts";
 import type { PeriodKind } from "../../../core/period.ts";
 import { TRACK_ACTIONS, type Track } from "../../../core/tracks.ts";
+import { formatDate } from "../dates.ts";
 import { CommitmentInputs, parseTarget } from "./CommitmentInputs.tsx";
 
 /**
@@ -55,15 +56,4 @@ export function CommitmentForm({
       )}
     </form>
   );
-}
-
-/** "2026-11-30" as "Mon 30 Nov". */
-function formatDate(date: string): string {
-  // Reading and formatting in UTC keeps the calendar date from shifting in the browser's time zone.
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, {
-    timeZone: "UTC",
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
 }

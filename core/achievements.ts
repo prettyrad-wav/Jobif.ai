@@ -1,7 +1,8 @@
 // Achievements: permanent awards, each one separate, with no levels. The full list and
-// triggers are in docs/achievements.md. So far there are the Networking, Interview Prep and Streak ones.
+// triggers are in docs/achievements.md. So far this has the Milestone, Networking, Interview Prep and Streak ones.
 
 import { BLIND_75 } from "./blind75.ts";
+import type { MilestoneStatus } from "./milestones.ts";
 import type { PeriodKind } from "./period.ts";
 import type { Track } from "./tracks.ts";
 
@@ -49,6 +50,7 @@ export interface StreakRecords {
 export interface AchievementFacts extends StreakRecords {
   /** The slugs of the Blind 75 problems checked off. A `ReadonlySet` is a Set that can't be changed. */
   solved: ReadonlySet<string>;
+  milestones: readonly MilestoneStatus[];
   /** How many Events an Event Debrief confirmed the job seeker went to. */
   eventsAttended: number;
 }
@@ -66,6 +68,36 @@ type Achievement = AchievementDefinition & { isEarned: (facts: AchievementFacts)
 
 /** Every Achievement, in the order the dashboard shows them. */
 const ACHIEVEMENTS: readonly Achievement[] = [
+  {
+    id: "mvpShipped",
+    name: "MVP Shipped",
+    description: "Hit your MVP Milestone.",
+    track: "project",
+    isEarned: (facts) => hitProjectMilestones(facts).some((m) => m.kind === "mvp"),
+  },
+  {
+    id: "firstRealUser",
+    name: "First Real User",
+    description: "Hit your First User Milestone.",
+    track: "project",
+    isEarned: (facts) => hitProjectMilestones(facts).some((m) => m.kind === "firstUser"),
+  },
+  {
+    id: "rightOnTime",
+    name: "Right On Time",
+    description: "Hit a Milestone by its original date, without ever rescheduling it.",
+    track: "project",
+    // A late hit doesn't count: once the date passes, the check-in offers a reschedule instead.
+    isEarned: (facts) =>
+      hitProjectMilestones(facts).some((m) => m.reschedules.length === 0 && m.hitOn! <= m.originalDate),
+  },
+  {
+    id: "comeback",
+    name: "Comeback",
+    description: "Hit a Milestone after rescheduling it at least once.",
+    track: "project",
+    isEarned: (facts) => hitProjectMilestones(facts).some((m) => m.reschedules.length > 0),
+  },
   {
     id: "showedUp",
     name: "Showed Up",
@@ -128,6 +160,14 @@ function regularAchievement(needed: number): Achievement {
     track: "networking",
     isEarned: (facts) => facts.eventsAttended >= needed,
   };
+}
+
+/**
+ * The MVP and First User Milestones that have been hit. The Pivot Checkpoint earns no Achievement:
+ * reaching it means widening the search, which is a plan B, not a win to celebrate.
+ */
+function hitProjectMilestones(facts: AchievementFacts): readonly MilestoneStatus[] {
+  return facts.milestones.filter((m) => m.kind !== "pivotCheckpoint" && m.hitOn !== null);
 }
 
 /**

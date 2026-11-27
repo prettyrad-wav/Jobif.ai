@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { Evaluation } from "../../../core/evaluate.ts";
 import { addEvent, errorMessages } from "../api.ts";
-import { ErrorList } from "./ErrorList.tsx";
+import { FormErrors } from "./FormErrors.tsx";
 
 /** Adds an Event the job seeker heard about somewhere, by hand. */
 export function AddEventForm({ onSaved }: { onSaved: (evaluation: Evaluation) => void }) {
@@ -46,7 +46,7 @@ export function AddEventForm({ onSaved }: { onSaved: (evaluation: Evaluation) =>
         Link <span className="optional">(optional)</span>{" "}
         <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" />
       </label>
-      <ErrorList errors={errors} />
+      <FormErrors errors={errors} />
       <button type="submit" disabled={saving}>
         {saving ? "Adding…" : "Add Event"}
       </button>

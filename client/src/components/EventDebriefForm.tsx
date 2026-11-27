@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import type { Evaluation, ListedEvent } from "../../../core/evaluate.ts";
 import { completeDebrief, errorMessages } from "../api.ts";
 import { formatEventTime } from "../formatEventTime.ts";
-import { ErrorList } from "./ErrorList.tsx";
+import { FormErrors } from "./FormErrors.tsx";
 
 /**
  * The Event Debrief for one Event the job seeker was going to. A pending one blocks the dashboard
@@ -99,7 +99,7 @@ export function EventDebriefForm({
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />
       </label>
 
-      <ErrorList errors={errors} />
+      <FormErrors errors={errors} />
       <div className="debrief-actions">
         <button type="submit" className="primary" disabled={saving || attended === null}>
           {saving ? "Saving…" : "Save Debrief"}

@@ -3,14 +3,16 @@
 
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { EarnedAchievement } from "../core/achievements.ts";
 import { withCommitmentChange, type CommitmentChange } from "../core/commitments.ts";
 import type { JobHuntState, SolvedProblem } from "../core/evaluate.ts";
 import type { Event, EventDebrief, NewEvent } from "../core/events.ts";
-import type { Milestone, Onboarding } from "../core/onboarding.ts";
-import { localDate, weekContaining } from "../core/period.ts";
+import type { Milestone, MilestoneKind, Reschedule } from "../core/milestones.ts";
+import type { Location, Onboarding, RepoRef } from "../core/onboarding.ts";
+import type { SavedSettings } from "../core/settings.ts";
+import { localDate, weekContaining, type LocalDate } from "../core/period.ts";
 
 // Bump this, and add a step to MIGRATIONS below, when files saved by an older jobif would be
 // misread by this one. Adding a field that older files can simply lack doesn't need a bump:
@@ -33,8 +35,9 @@ const DATA_FILES: Record<string, object> = {
   "achievements.json": { achievements: [] },
 };
 
-/** Git-ignored file that holds the GitHub token. Onboarding writes it; the Project Track (Slice 5) reads it. */
+/** Git-ignored file that holds the GitHub token. Onboarding and Settings write it; the Project Track (Slice 5) reads it. */
 const TOKEN_ENV_FILE = ".env";
+const TOKEN_ENV_PREFIX = "GITHUB_TOKEN=";
 
 const AGENTS_MD = `# My job hunt
 
@@ -115,6 +118,7 @@ export async function readJobHuntState(dir: string, now: Date): Promise<JobHuntS
     },
     commitments: files["commitments.json"].commitments,
     solvedProblems: files["interview-prep.json"].solvedProblems,
+    milestones: files["milestones.json"].milestones,
     events: files["events.json"].events,
     achievements: files["achievements.json"].achievements,
   };
@@ -181,16 +185,87 @@ export async function completeOnboarding(dir: string, onboarding: Onboarding, no
   }));
 }
 
+/** Reads the settings the job seeker can change after onboarding, including the token from .env. */
+export async function readSettings(dir: string, now: Date): Promise<SavedSettings> {
+  await upgradeDataFiles(dir, now);
+  const settings = await readDataFile(dir, "settings.json");
+  return {
+    projectRepo: settings.projectRepo ?? null,
+    githubToken: await readGitHubToken(dir),
+    location: settings.location ?? null,
+  };
+}
+
+/** Saves a new location, search radius and remote preference. */
+export async function saveLocation(dir: string, location: Location): Promise<void> {
+  await updateDataFile(dir, "settings.json", (file) => ({ ...file, location }));
+}
+
+/** Links a project repo, or unlinks it with null. */
+export async function saveProjectRepo(dir: string, projectRepo: RepoRef | null): Promise<void> {
+  await updateDataFile(dir, "settings.json", (file) => ({ ...file, projectRepo }));
+}
+
+/** The GITHUB_TOKEN saved in the git-ignored .env file, or null if there's none. */
+async function readGitHubToken(dir: string): Promise<string | null> {
+  const line = (await readEnvLines(dir)).find((line) => line.startsWith(TOKEN_ENV_PREFIX));
+  return line ? line.slice(TOKEN_ENV_PREFIX.length) : null;
+}
+
 /** Sets GITHUB_TOKEN in the git-ignored .env file, keeping any other lines already in it. */
-async function saveGitHubToken(dir: string, token: string): Promise<void> {
+export async function saveGitHubToken(dir: string, token: string): Promise<void> {
+  const otherLines = await readEnvLinesWithoutToken(dir);
+  const contents = [...otherLines, `${TOKEN_ENV_PREFIX}${token}`].join("\n") + "\n";
   const path = join(dir, TOKEN_ENV_FILE);
-  const existing = existsSync(path) ? await readFile(path, "utf8") : "";
-  const otherLines = existing.split("\n").filter((line) => line !== "" && !line.startsWith("GITHUB_TOKEN="));
-  const contents = [...otherLines, `GITHUB_TOKEN=${token}`].join("\n") + "\n";
   // Mode 0o600 means only your user account can read the file, as is usual for secrets.
   // `mode` only applies when the file is created, so chmod covers a .env that already existed.
   await writeFile(path, contents, { mode: 0o600 });
   await chmod(path, 0o600);
+}
+
+/** Removes GITHUB_TOKEN from .env, keeping its other lines. Deletes .env if nothing else is left. */
+export async function removeGitHubToken(dir: string): Promise<void> {
+  const otherLines = await readEnvLinesWithoutToken(dir);
+  const path = join(dir, TOKEN_ENV_FILE);
+  if (otherLines.length > 0) {
+    await writeFile(path, otherLines.join("\n") + "\n");
+  } else {
+    // `force: true` makes this a no-op when there's no .env at all.
+    await rm(path, { force: true });
+  }
+}
+
+/** The non-empty lines of .env, or none if there's no .env. */
+async function readEnvLines(dir: string): Promise<string[]> {
+  const path = join(dir, TOKEN_ENV_FILE);
+  const contents = existsSync(path) ? await readFile(path, "utf8") : "";
+  return contents.split("\n").filter((line) => line !== "");
+}
+
+/** The lines of .env other than GITHUB_TOKEN, which saving or removing the token keeps. */
+async function readEnvLinesWithoutToken(dir: string): Promise<string[]> {
+  return (await readEnvLines(dir)).filter((line) => !line.startsWith(TOKEN_ENV_PREFIX));
+}
+
+/** Marks a Milestone hit on `hitOn`. One already hit keeps its first date: two quick clicks can both get here. */
+export async function hitMilestone(dir: string, kind: MilestoneKind, hitOn: LocalDate): Promise<void> {
+  await updateMilestone(dir, kind, (milestone) => ({ ...milestone, hitOn }));
+}
+
+/** Adds a reschedule to the end of a Milestone's date history. A Milestone already hit is left alone. */
+export async function rescheduleMilestone(dir: string, kind: MilestoneKind, reschedule: Reschedule): Promise<void> {
+  await updateMilestone(dir, kind, (milestone) => ({
+    ...milestone,
+    reschedules: [...(milestone.reschedules ?? []), reschedule],
+  }));
+}
+
+/** Changes the Milestone of `kind`, unless it's been hit, after which it never changes. */
+async function updateMilestone(dir: string, kind: MilestoneKind, change: (milestone: Milestone) => Milestone): Promise<void> {
+  await updateDataFile(dir, "milestones.json", (file) => ({
+    ...file,
+    milestones: file.milestones.map((m: Milestone) => (m.kind === kind && !m.hitOn ? change(m) : m)),
+  }));
 }
 
 /** Adds an Event the job seeker entered by hand, not going yet. */
