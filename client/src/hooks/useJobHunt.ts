@@ -6,6 +6,8 @@ export interface JobHuntContext {
   evaluation: Evaluation;
   /** Runs a request from api.ts and redraws every page from the Evaluation it answers with. */
   update: (request: () => Promise<Evaluation>) => Promise<void>;
+  /** Redraws every page from an Evaluation a form already got, for forms that send their own request so they can show its errors. */
+  show: (evaluation: Evaluation) => void;
 }
 
 /**

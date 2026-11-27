@@ -13,14 +13,19 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const { pathname } = useLocation();
 
+  /** Shows an Evaluation the server answered with, clearing any earlier error. */
+  function show(answer: Evaluation) {
+    setEvaluation(answer);
+    setError(null);
+  }
+
   /**
    * Runs a request from api.ts and shows the Evaluation the server answers with, or the error.
    * `() => Promise<Evaluation>` is the type of a function that takes nothing and returns that promise.
    */
   async function update(request: () => Promise<Evaluation>) {
     try {
-      setEvaluation(await request());
-      setError(null);
+      show(await request());
     } catch (e) {
       // TypeScript types `e` as `unknown`, because JavaScript can throw any value, not only Errors.
       setError(e instanceof Error ? e.message : String(e));
@@ -45,7 +50,7 @@ export function App() {
           <NavBar />
           {/* The page whose route matches the URL goes here. Pages read `context` with useJobHunt().
               `satisfies JobHuntContext` has TypeScript check the object has that shape, without changing it. */}
-          <Outlet context={{ evaluation, update } satisfies JobHuntContext} />
+          <Outlet context={{ evaluation, update, show } satisfies JobHuntContext} />
         </>
       )}
     </main>

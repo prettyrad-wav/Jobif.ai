@@ -1,5 +1,5 @@
 // Achievements: permanent awards, each one separate, with no levels. The full list and
-// triggers are in docs/achievements.md. So far this has the Milestone, Interview Prep and Streak ones.
+// triggers are in docs/achievements.md. So far this has the Milestone, Networking, Interview Prep and Streak ones.
 
 import { BLIND_75 } from "./blind75.ts";
 import type { MilestoneStatus } from "./milestones.ts";
@@ -51,6 +51,8 @@ export interface AchievementFacts extends StreakRecords {
   /** The slugs of the Blind 75 problems checked off. A `ReadonlySet` is a Set that can't be changed. */
   solved: ReadonlySet<string>;
   milestones: readonly MilestoneStatus[];
+  /** How many Events an Event Debrief confirmed the job seeker went to. */
+  eventsAttended: number;
 }
 
 const BLIND_75_SIZE = BLIND_75.reduce((total, category) => total + category.problems.length, 0);
@@ -97,6 +99,16 @@ const ACHIEVEMENTS: readonly Achievement[] = [
     isEarned: (facts) => hitProjectMilestones(facts).some((m) => m.reschedules.length > 0),
   },
   {
+    id: "showedUp",
+    name: "Showed Up",
+    description: "Go to your first Event, and say so in its Event Debrief.",
+    track: "networking",
+    isEarned: (facts) => facts.eventsAttended >= 1,
+  },
+  regularAchievement(5),
+  regularAchievement(10),
+  regularAchievement(25),
+  {
     id: "firstSolve",
     name: "First Solve",
     description: "Check off your first Blind 75 problem.",
@@ -138,6 +150,17 @@ const ACHIEVEMENTS: readonly Achievement[] = [
     isEarned: (facts) => facts.earnedFreeze,
   },
 ];
+
+/** Regular (5), (10) or (25): earned for going to `needed` Events. */
+function regularAchievement(needed: number): Achievement {
+  return {
+    id: `regular${needed}`,
+    name: `Regular (${needed})`,
+    description: `Go to ${needed} Events.`,
+    track: "networking",
+    isEarned: (facts) => facts.eventsAttended >= needed,
+  };
+}
 
 /**
  * The MVP and First User Milestones that have been hit. The Pivot Checkpoint earns no Achievement:

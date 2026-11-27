@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 // `type JobHuntState` inside the braces imports just that name as a type, next to the normal `evaluate` import.
 import { evaluate, type JobHuntState } from "./evaluate.ts";
+import type { Event, EventDebrief } from "./events.ts";
 import { addDays } from "./period.ts";
 
 // `Partial<JobHuntState>` is a JobHuntState where every field is optional, so a test passes only what it cares about.
@@ -10,7 +11,35 @@ function jobHunt(overrides: Partial<JobHuntState> = {}): JobHuntState {
     commitments: [],
     solvedProblems: [],
     milestones: [],
+    events: [],
     achievements: [],
+    ...overrides,
+  };
+}
+
+/** An Event the job seeker added by hand, not going and not debriefed, unless `overrides` says otherwise. */
+function event(overrides: Partial<Event> = {}): Event {
+  return {
+    id: "tampa-js",
+    name: "Tampa JS Meetup",
+    startsAt: "2026-11-24T18:30",
+    location: "Embarc Collective, Tampa",
+    url: "https://www.meetup.com/tampa-js/events/1",
+    status: "notGoing",
+    debrief: null,
+    ...overrides,
+  };
+}
+
+/** A filled-in Event Debrief, attended unless `overrides` says otherwise. */
+function debrief(overrides: Partial<EventDebrief> = {}): EventDebrief {
+  return {
+    attended: true,
+    peopleTalkedTo: 3,
+    exchangedContactInfo: true,
+    leadsOrOffers: false,
+    notes: "",
+    completedAt: "2026-11-25T09:00:00Z",
     ...overrides,
   };
 }
@@ -207,13 +236,13 @@ describe("evaluate", () => {
     it("still shows a Commitment change waiting for the next Period", () => {
       const state = jobHunt({
         commitments: [
-          { track: "networking", target: 2, period: "month", startsOn: "2026-11-01" },
-          { track: "networking", target: 3, period: "month", startsOn: "2026-12-01" },
+          { track: "application", target: 2, period: "month", startsOn: "2026-11-01" },
+          { track: "application", target: 3, period: "month", startsOn: "2026-12-01" },
         ],
       });
 
-      const networking = evaluate(state, new Date("2026-11-26T12:00:00Z")).tracks.find((t) => t.track === "networking");
-      expect(networking).toMatchObject({
+      const application = evaluate(state, new Date("2026-11-26T12:00:00Z")).tracks.find((t) => t.track === "application");
+      expect(application).toMatchObject({
         commitment: { target: 2, period: "month" },
         upcomingCommitment: { target: 3, period: "month", startsOn: "2026-12-01" },
       });
@@ -663,6 +692,143 @@ describe("evaluate", () => {
     });
   });
 
+  describe("Networking Commitment progress", () => {
+    function networking(state: JobHuntState, now: string) {
+      return evaluate(state, new Date(now)).tracks.find((t) => t.track === "networking")!;
+    }
+
+    it("counts only Events confirmed as attended in an Event Debrief, on the Event's date", () => {
+      const state = jobHunt({
+        commitments: [{ track: "networking", target: 2, period: "month", startsOn: "2026-11-01" }],
+        events: [
+          event({ id: "attended", startsAt: "2026-11-10T18:30", status: "going", debrief: debrief({ attended: true }) }),
+          event({ id: "skipped", startsAt: "2026-11-12T18:30", status: "going", debrief: debrief({ attended: false }) }),
+          // Marked going but not debriefed yet: going isn't showing up.
+          event({ id: "going", startsAt: "2026-11-20T18:30", status: "going" }),
+          event({ id: "not-going", startsAt: "2026-11-21T18:30" }),
+          // Attended, but last month.
+          event({ id: "october", startsAt: "2026-10-30T18:30", status: "going", debrief: debrief({ attended: true }) }),
+        ],
+      });
+
+      expect(networking(state, "2026-11-26T12:00:00Z").progress).toMatchObject({
+        periodStart: "2026-11-01",
+        periodEnd: "2026-11-30",
+        done: 1,
+        target: 2,
+      });
+    });
+
+    it("builds a Streak from attended Events", () => {
+      const state = jobHunt({
+        commitments: [{ track: "networking", target: 1, period: "week", startsOn: "2026-11-09" }],
+        events: [
+          event({ id: "week-1", startsAt: "2026-11-10T18:30", status: "going", debrief: debrief() }),
+          event({ id: "week-2", startsAt: "2026-11-19T18:30", status: "going", debrief: debrief() }),
+        ],
+      });
+
+      expect(networking(state, "2026-11-26T12:00:00Z").streak).toEqual({ count: 2, freezes: 0 });
+    });
+  });
+
+  describe("Events", () => {
+    it("lists Events soonest first", () => {
+      const state = jobHunt({
+        events: [event({ id: "later", startsAt: "2026-12-03T18:00" }), event({ id: "sooner", startsAt: "2026-12-01T09:30" })],
+      });
+
+      expect(evaluate(state, new Date("2026-11-26T12:00:00Z")).events.map((e) => e.id)).toEqual(["sooner", "later"]);
+    });
+
+    it("gives each Event a Google Calendar link prefilled with its details, in the job seeker's time zone", () => {
+      const state = jobHunt({
+        settings: { timeZone: "America/New_York", onboardedAt: null },
+        events: [
+          event({
+            name: "Tampa JS & Friends",
+            startsAt: "2026-12-03T18:30",
+            location: "Embarc Collective, Tampa",
+            url: "https://www.meetup.com/tampa-js/events/1",
+          }),
+        ],
+      });
+
+      const [listed] = evaluate(state, new Date("2026-11-26T12:00:00Z")).events;
+      const link = new URL(listed.calendarUrl);
+      expect(link.origin + link.pathname).toBe("https://calendar.google.com/calendar/render");
+      expect(Object.fromEntries(link.searchParams)).toEqual({
+        action: "TEMPLATE",
+        text: "Tampa JS & Friends",
+        // Two hours from the start, since Events don't say when they end.
+        dates: "20261203T183000/20261203T203000",
+        ctz: "America/New_York",
+        location: "Embarc Collective, Tampa",
+        details: "https://www.meetup.com/tampa-js/events/1",
+      });
+    });
+
+    it("marks Events whose date has passed in the job seeker's time zone as past", () => {
+      const state = jobHunt({
+        settings: { timeZone: "America/New_York", onboardedAt: null },
+        events: [event({ id: "yesterday", startsAt: "2026-11-24T18:30" }), event({ id: "today", startsAt: "2026-11-25T08:00" })],
+      });
+
+      // 23:00 on 25 November in New York, though it's already the 26th in UTC.
+      const listed = evaluate(state, new Date("2026-11-26T04:00:00Z")).events;
+      expect(listed.map((e) => [e.id, e.isPast])).toEqual([
+        ["yesterday", true],
+        ["today", false],
+      ]);
+    });
+
+    it("leaves the location and details out of the calendar link when the Event has none", () => {
+      const state = jobHunt({ events: [event({ startsAt: "2026-12-31T23:00", location: null, url: null })] });
+
+      const link = new URL(evaluate(state, new Date("2026-11-26T12:00:00Z")).events[0].calendarUrl);
+      // An Event late in the evening ends the next day.
+      expect(link.searchParams.get("dates")).toBe("20261231T230000/20270101T010000");
+      expect(link.searchParams.has("location")).toBe(false);
+      expect(link.searchParams.has("details")).toBe(false);
+    });
+  });
+
+  describe("Event Debriefs", () => {
+    function pendingDebriefs(state: JobHuntState, now: string) {
+      return evaluate(state, new Date(now)).pendingDebriefs.map((e) => e.id);
+    }
+
+    it("is pending for a going Event once its date has passed", () => {
+      const state = jobHunt({ events: [event({ startsAt: "2026-11-24T18:30", status: "going" })] });
+
+      expect(pendingDebriefs(state, "2026-11-25T09:00:00Z")).toEqual(["tampa-js"]);
+    });
+
+    it("isn't pending until the Event's date has passed in the job seeker's time zone", () => {
+      const state = jobHunt({
+        settings: { timeZone: "America/New_York", onboardedAt: null },
+        events: [event({ startsAt: "2026-11-24T18:30", status: "going" })],
+      });
+
+      // 23:59 on the Event's day in New York, though it's already the next day in UTC.
+      expect(pendingDebriefs(state, "2026-11-25T04:59:00Z")).toEqual([]);
+      // Midnight in New York: the Event's date has passed.
+      expect(pendingDebriefs(state, "2026-11-25T05:00:00Z")).toEqual(["tampa-js"]);
+    });
+
+    it("isn't pending for an Event the job seeker wasn't going to", () => {
+      const state = jobHunt({ events: [event({ startsAt: "2026-11-24T18:30", status: "notGoing" })] });
+
+      expect(pendingDebriefs(state, "2026-11-25T09:00:00Z")).toEqual([]);
+    });
+
+    it("isn't pending once the Event Debrief is filled in", () => {
+      const state = jobHunt({ events: [event({ startsAt: "2026-11-24T18:30", status: "going", debrief: debrief() })] });
+
+      expect(pendingDebriefs(state, "2026-11-25T09:00:00Z")).toEqual([]);
+    });
+  });
+
   describe("Achievements", () => {
     const now = "2026-11-26T12:00:00Z";
 
@@ -680,13 +846,14 @@ describe("evaluate", () => {
       expect(achievement(state, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-26T12:00:00.000Z", isNew: true });
     });
 
-    it("lists the Project and Interview Prep Achievements under their Tracks and the Streak ones under no Track", () => {
+    it("lists the Project, Networking and Interview Prep Achievements under their Tracks and the Streak ones under no Track", () => {
       const achievements = evaluate(jobHunt(), new Date(now)).achievements;
       const trackOf = (id: string) => achievements.find((a) => a.id === id)?.track;
 
-      // 4 Milestone, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
-      expect(achievements).toHaveLength(29);
+      // 4 Milestone, 4 Networking, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
+      expect(achievements).toHaveLength(33);
       expect(["mvpShipped", "firstRealUser", "rightOnTime", "comeback"].map(trackOf)).toEqual(Array(4).fill("project"));
+      expect(["showedUp", "regular5", "regular10", "regular25"].map(trackOf)).toEqual(Array(4).fill("networking"));
       expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "blind75"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
       expect(["onFire", "unstoppable", "habitFormed", "insured"].map(trackOf)).toEqual(Array(4).fill(null));
     });
@@ -702,6 +869,37 @@ describe("evaluate", () => {
 
       const unchecked = jobHunt({ achievements: recorded });
       expect(achievement(unchecked, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-25T09:00:05.000Z", isNew: false });
+    });
+
+    describe("Events attended", () => {
+      /** `count` attended Events, all debriefed before `now`. */
+      function attended(count: number) {
+        return jobHunt({
+          events: Array.from({ length: count }, (_, i) =>
+            event({ id: `event-${i}`, startsAt: "2026-11-20T18:30", status: "going", debrief: debrief() }),
+          ),
+        });
+      }
+
+      it("earns Showed Up for the first Event attended", () => {
+        expect(achievement(attended(0), now, "showedUp")).toMatchObject({ name: "Showed Up", track: "networking", earnedAt: null });
+        expect(achievement(attended(1), now, "showedUp").isNew).toBe(true);
+      });
+
+      it("doesn't earn Showed Up for an Event the Event Debrief says was skipped", () => {
+        const state = jobHunt({
+          events: [event({ startsAt: "2026-11-20T18:30", status: "going", debrief: debrief({ attended: false }) })],
+        });
+
+        expect(achievement(state, now, "showedUp").earnedAt).toBeNull();
+      });
+
+      it("earns Regular (5), (10) and (25) at exactly 5, 10 and 25 Events attended", () => {
+        for (const [id, needed] of [["regular5", 5], ["regular10", 10], ["regular25", 25]] as const) {
+          expect(achievement(attended(needed - 1), now, id).earnedAt).toBeNull();
+          expect(achievement(attended(needed), now, id)).toMatchObject({ name: `Regular (${needed})`, track: "networking", isNew: true });
+        }
+      });
     });
 
     describe("Blind 75 progress", () => {

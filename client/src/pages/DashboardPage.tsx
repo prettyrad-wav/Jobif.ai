@@ -1,15 +1,21 @@
 import type { CommitmentChange } from "../../../core/commitments.ts";
-import type { ChecklistProblem } from "../../../core/evaluate.ts";
-import { changeCommitment, checkOffProblem, hitMilestone, rescheduleMilestone, uncheckProblem } from "../api.ts";
+import type { ChecklistProblem, ListedEvent } from "../../../core/evaluate.ts";
+import { changeCommitment, checkOffProblem, hitMilestone, rescheduleMilestone, setGoing, uncheckProblem } from "../api.ts";
 import { Blind75Checklist } from "../components/Blind75Checklist.tsx";
+import { EventDebriefForm } from "../components/EventDebriefForm.tsx";
+import { EventsSection } from "../components/EventsSection.tsx";
 import { MilestoneList } from "../components/MilestoneList.tsx";
 import { TrackCard } from "../components/TrackCard.tsx";
 import { TrophyShelf } from "../components/TrophyShelf.tsx";
 import { useJobHunt } from "../hooks/useJobHunt.ts";
 
-/** The Milestones, the Track cards, the trophy shelf and the Blind 75 checklist. `update` runs a request and redraws from the answer. */
+/**
+ * The Milestones, the Track cards, Events, the trophy shelf and the Blind 75 checklist, or a pending
+ * Event Debrief, which blocks everything else until it's filled in. `update` runs a request and
+ * redraws from the answer; `show` redraws from an answer a form already got.
+ */
 export function DashboardPage() {
-  const { evaluation, update } = useJobHunt();
+  const { evaluation, update, show } = useJobHunt();
 
   function toggleProblem(problem: ChecklistProblem) {
     void update(() => (problem.solvedAt ? uncheckProblem(problem.slug) : checkOffProblem(problem.slug)));
@@ -17,6 +23,23 @@ export function DashboardPage() {
 
   function saveCommitment(change: CommitmentChange) {
     void update(() => changeCommitment(change));
+  }
+
+  function changeGoing(event: ListedEvent, going: boolean) {
+    void update(() => setGoing(event.id, going));
+  }
+
+  const [pending] = evaluation.pendingDebriefs;
+  if (pending) {
+    return (
+      <EventDebriefForm
+        // A new key for each Event starts the form empty again for the next pending Debrief.
+        key={pending.id}
+        event={pending}
+        waiting={evaluation.pendingDebriefs.length}
+        onSaved={show}
+      />
+    );
   }
 
   return (
@@ -32,6 +55,7 @@ export function DashboardPage() {
           <TrackCard key={summary.track} summary={summary} onSaveCommitment={saveCommitment} />
         ))}
       </section>
+      <EventsSection events={evaluation.events} onChangeGoing={changeGoing} onSaved={show} />
       <TrophyShelf achievements={evaluation.achievements} />
       <Blind75Checklist categories={evaluation.blind75.categories} onToggle={toggleProblem} />
     </>
