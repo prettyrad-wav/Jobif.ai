@@ -38,7 +38,14 @@ export interface Settings {
   onboardedAt: string | null;
 }
 
-/** Everything read from the job-hunt repo's data files. */
+/**
+ * The Push-days the GitHub adapter read from the linked project repo: the job seeker's local dates
+ * with at least one commit by them. When they couldn't be read, `problem` says why in the job seeker's words.
+ * Like `SettingResult`, check `ok` to know which shape you have.
+ */
+export type PushDays = { ok: true; dates: LocalDate[] } | { ok: false; problem: string };
+
+/** Everything read from the job-hunt repo's data files, plus the Push-days read from GitHub. */
 export interface JobHuntState {
   settings: Settings;
   commitments: Commitment[];
@@ -47,6 +54,7 @@ export interface JobHuntState {
   events: Event[];
   /** The Achievements recorded as earned so far. */
   achievements: EarnedAchievement[];
+  pushDays: PushDays;
 }
 
 /** How far the job seeker is through their Commitment in the current Period. */
@@ -125,6 +133,8 @@ export interface Evaluation {
   events: ListedEvent[];
   /** Going Events whose date has passed and whose Event Debrief isn't filled in. The dashboard blocks until there are none. */
   pendingDebriefs: ListedEvent[];
+  /** Why the Project Track's Push-days couldn't be read, such as no linked repo, or null if they were. */
+  pushDaysProblem: string | null;
 }
 
 export function evaluate(state: JobHuntState, now: Date): Evaluation {
@@ -149,8 +159,10 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       : null;
 
     // A Track that doesn't count its actions yet shows its Commitment, but no progress or Streak:
-    // with nothing counted, every Period would look missed.
-    if (!COUNTED_TRACKS.includes(track)) {
+    // with nothing counted, every Period would look missed. The same goes for the Project Track
+    // when its Push-days couldn't be read from GitHub.
+    const cantCount = !COUNTED_TRACKS.includes(track) || (track === "project" && !state.pushDays.ok);
+    if (cantCount) {
       return { summary: { track, commitment: current, progress: null, streak: null, upcomingCommitment }, records: null };
     }
 
@@ -198,7 +210,12 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
   const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isBlind75Problem));
   const milestones = milestoneStatuses(state.milestones, today);
   const eventsAttended = state.events.filter(isAttended).length;
-  const achievements = achievementStatuses({ solved, milestones, eventsAttended, ...streakRecords }, state.achievements, now);
+  const pushDays = state.pushDays.ok ? state.pushDays.dates.length : 0;
+  const achievements = achievementStatuses(
+    { solved, milestones, eventsAttended, pushDays, ...streakRecords },
+    state.achievements,
+    now,
+  );
 
   // `[...state.events]` copies the list first, because `sort` reorders the list it's called on.
   // "YYYY-MM-DDTHH:mm" strings sort in time order, like LocalDates do.
@@ -216,6 +233,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     achievements,
     events,
     pendingDebriefs,
+    pushDaysProblem: state.pushDays.ok ? null : state.pushDays.problem,
   };
 }
 
@@ -287,6 +305,8 @@ function actionDates(state: JobHuntState, track: Track, timeZone: string): Local
       // An Event counts on the day it happened, once its Event Debrief says the job seeker went.
       // `startsAt` is already a time in their zone, so no time-zone conversion is needed.
       return state.events.filter(isAttended).map(eventDate);
+    case "project":
+      return state.pushDays.ok ? state.pushDays.dates : [];
     default:
       // The other Tracks start counting in their own slices.
       return [];

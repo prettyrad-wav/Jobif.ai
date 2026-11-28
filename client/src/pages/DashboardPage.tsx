@@ -52,7 +52,12 @@ export function DashboardPage() {
       />
       <section className="tracks">
         {evaluation.tracks.map((summary) => (
-          <TrackCard key={summary.track} summary={summary} onSaveCommitment={saveCommitment} />
+          <TrackCard
+            key={summary.track}
+            summary={summary}
+            problem={summary.track === "project" ? evaluation.pushDaysProblem : null}
+            onSaveCommitment={saveCommitment}
+          />
         ))}
       </section>
       <EventsSection events={evaluation.events} onChangeGoing={changeGoing} onSaved={show} />
