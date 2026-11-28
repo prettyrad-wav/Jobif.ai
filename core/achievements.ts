@@ -1,5 +1,5 @@
 // Achievements: permanent awards, each one separate, with no levels. The full list and
-// triggers are in docs/achievements.md. So far this has the Milestone, Networking, Interview Prep and Streak ones.
+// triggers are in docs/achievements.md. So far this has the Project, Networking, Interview Prep and Streak ones.
 
 import { BLIND_75 } from "./blind75.ts";
 import type { MilestoneStatus } from "./milestones.ts";
@@ -53,6 +53,8 @@ export interface AchievementFacts extends StreakRecords {
   milestones: readonly MilestoneStatus[];
   /** How many Events an Event Debrief confirmed the job seeker went to. */
   eventsAttended: number;
+  /** How many Push-days the linked project repo has. */
+  pushDays: number;
 }
 
 const BLIND_75_SIZE = BLIND_75.reduce((total, category) => total + category.problems.length, 0);
@@ -68,6 +70,13 @@ type Achievement = AchievementDefinition & { isEarned: (facts: AchievementFacts)
 
 /** Every Achievement, in the order the dashboard shows them. */
 const ACHIEVEMENTS: readonly Achievement[] = [
+  {
+    id: "firstPush",
+    name: "First Push",
+    description: "Push a commit to your project repo.",
+    track: "project",
+    isEarned: (facts) => facts.pushDays >= 1,
+  },
   {
     id: "mvpShipped",
     name: "MVP Shipped",

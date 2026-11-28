@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { FIXED_PERIODS } from "../../../core/commitments.ts";
 import type { Evaluation } from "../../../core/evaluate.ts";
 import type { PeriodKind } from "../../../core/period.ts";
 import { TRACK_NAMES, TRACKS, type Track } from "../../../core/tracks.ts";
@@ -41,7 +42,7 @@ export function OnboardingPage({
     for (const { track, commitment, upcomingCommitment } of evaluation.tracks) {
       // The latest saved Commitment: a change waiting for the next Period, otherwise the current one.
       const latest = upcomingCommitment ?? commitment;
-      if (latest) starting[track] = { target: String(latest.target), period: latest.period };
+      if (latest) starting[track] = { target: String(latest.target), period: FIXED_PERIODS[track] ?? latest.period };
     }
     return starting;
   });

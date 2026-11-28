@@ -13,6 +13,7 @@ function jobHunt(overrides: Partial<JobHuntState> = {}): JobHuntState {
     milestones: [],
     events: [],
     achievements: [],
+    pushDays: { ok: true, dates: [] },
     ...overrides,
   };
 }
@@ -226,11 +227,11 @@ describe("evaluate", () => {
 
   describe("Commitments on Tracks that don't count actions yet", () => {
     it("shows the Commitment without progress or a Streak", () => {
-      const commitment = { track: "project" as const, target: 4, period: "week" as const, startsOn: "2026-11-02" };
+      const commitment = { track: "application" as const, target: 4, period: "week" as const, startsOn: "2026-11-02" };
       const state = jobHunt({ commitments: [commitment] });
 
-      const project = evaluate(state, new Date("2026-11-26T12:00:00Z")).tracks.find((t) => t.track === "project");
-      expect(project).toEqual({ track: "project", commitment, progress: null, streak: null, upcomingCommitment: null });
+      const application = evaluate(state, new Date("2026-11-26T12:00:00Z")).tracks.find((t) => t.track === "application");
+      expect(application).toEqual({ track: "application", commitment, progress: null, streak: null, upcomingCommitment: null });
     });
 
     it("still shows a Commitment change waiting for the next Period", () => {
@@ -692,6 +693,58 @@ describe("evaluate", () => {
     });
   });
 
+  describe("Project Commitment progress", () => {
+    function project(state: JobHuntState, now: string) {
+      return evaluate(state, new Date(now)).tracks.find((t) => t.track === "project")!;
+    }
+
+    it("counts Push-days in the current weekly Period against the target", () => {
+      const state = jobHunt({
+        commitments: [{ track: "project", target: 4, period: "week", startsOn: "2026-11-16" }],
+        // Last Sunday, then Monday and Wednesday of this week.
+        pushDays: { ok: true, dates: ["2026-11-22", "2026-11-23", "2026-11-25"] },
+      });
+
+      expect(project(state, "2026-11-26T12:00:00Z").progress).toEqual({
+        period: "week",
+        periodStart: "2026-11-23",
+        periodEnd: "2026-11-29",
+        done: 2,
+        target: 4,
+        status: "inProgress",
+      });
+    });
+
+    it("builds a Streak, and earns a Streak Freeze, from weeks with enough Push-days", () => {
+      const state = jobHunt({
+        commitments: [{ track: "project", target: 2, period: "week", startsOn: "2026-10-26" }],
+        pushDays: {
+          ok: true,
+          // Two Push-days in each of the four weeks from 26 October to 22 November.
+          dates: ["2026-10-26", "2026-10-28", "2026-11-03", "2026-11-08", "2026-11-09", "2026-11-10", "2026-11-20", "2026-11-22"],
+        },
+      });
+
+      expect(project(state, "2026-11-26T12:00:00Z").streak).toEqual({ count: 4, freezes: 1 });
+    });
+
+    it("shows no progress or Streak, and says why, when the Push-days couldn't be read", () => {
+      const state = jobHunt({
+        commitments: [{ track: "project", target: 2, period: "week", startsOn: "2026-10-26" }],
+        pushDays: { ok: false, problem: "Link your project repo in Settings to count your Push-days." },
+      });
+
+      // Counting nothing would make every week look missed and reset the Streak.
+      const result = evaluate(state, new Date("2026-11-26T12:00:00Z"));
+      expect(result.tracks.find((t) => t.track === "project")).toMatchObject({ progress: null, streak: null });
+      expect(result.pushDaysProblem).toBe("Link your project repo in Settings to count your Push-days.");
+    });
+
+    it("has no Push-days problem when they were read", () => {
+      expect(evaluate(jobHunt(), new Date("2026-11-26T12:00:00Z")).pushDaysProblem).toBeNull();
+    });
+  });
+
   describe("Networking Commitment progress", () => {
     function networking(state: JobHuntState, now: string) {
       return evaluate(state, new Date(now)).tracks.find((t) => t.track === "networking")!;
@@ -850,9 +903,9 @@ describe("evaluate", () => {
       const achievements = evaluate(jobHunt(), new Date(now)).achievements;
       const trackOf = (id: string) => achievements.find((a) => a.id === id)?.track;
 
-      // 4 Milestone, 4 Networking, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
-      expect(achievements).toHaveLength(33);
-      expect(["mvpShipped", "firstRealUser", "rightOnTime", "comeback"].map(trackOf)).toEqual(Array(4).fill("project"));
+      // First Push, 4 Milestone, 4 Networking, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
+      expect(achievements).toHaveLength(34);
+      expect(["firstPush", "mvpShipped", "firstRealUser", "rightOnTime", "comeback"].map(trackOf)).toEqual(Array(5).fill("project"));
       expect(["showedUp", "regular5", "regular10", "regular25"].map(trackOf)).toEqual(Array(4).fill("networking"));
       expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "blind75"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
       expect(["onFire", "unstoppable", "habitFormed", "insured"].map(trackOf)).toEqual(Array(4).fill(null));
@@ -869,6 +922,18 @@ describe("evaluate", () => {
 
       const unchecked = jobHunt({ achievements: recorded });
       expect(achievement(unchecked, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-25T09:00:05.000Z", isNew: false });
+    });
+
+    describe("Push-days", () => {
+      it("hasn't earned First Push before any Push-day", () => {
+        expect(achievement(jobHunt(), now, "firstPush")).toMatchObject({ name: "First Push", track: "project", earnedAt: null });
+      });
+
+      it("newly earns First Push on the first Push-day", () => {
+        const state = jobHunt({ pushDays: { ok: true, dates: ["2026-11-25"] } });
+
+        expect(achievement(state, now, "firstPush")).toMatchObject({ earnedAt: "2026-11-26T12:00:00.000Z", isNew: true });
+      });
     });
 
     describe("Events attended", () => {
