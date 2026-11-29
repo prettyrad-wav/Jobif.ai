@@ -2,6 +2,7 @@
 
 import type { Request, Response } from "express";
 import { evaluate } from "../../core/evaluate.ts";
+import { localDate, type LocalDate } from "../../core/period.ts";
 import { readJobHuntState, recordAchievements } from "../../template/jobHuntRepo.ts";
 
 /** The job-hunt repo this server reads and writes, set in `createApp`. */
@@ -12,6 +13,13 @@ export function repoDirOf(req: Request): string {
 /** The current time, from the clock given to `createApp`. */
 export function nowOf(req: Request): Date {
   return req.app.locals.now();
+}
+
+/** Today's date in the job seeker's time zone, from settings.json. */
+export async function todayOf(req: Request): Promise<LocalDate> {
+  const now = nowOf(req);
+  const { settings } = await readJobHuntState(repoDirOf(req), now);
+  return localDate(now, settings.timeZone);
 }
 
 /**

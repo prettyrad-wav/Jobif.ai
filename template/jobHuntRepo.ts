@@ -6,6 +6,14 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { EarnedAchievement } from "../core/achievements.ts";
+import {
+  applicationFromJobLead,
+  withStatus,
+  type Application,
+  type JobLead,
+  type NewJobLead,
+  type SetStatus,
+} from "../core/applications.ts";
 import { withCommitmentChange, type CommitmentChange } from "../core/commitments.ts";
 import type { JobHuntState, SolvedProblem } from "../core/evaluate.ts";
 import type { Event, EventDebrief, NewEvent } from "../core/events.ts";
@@ -120,6 +128,8 @@ export async function readJobHuntState(dir: string, now: Date): Promise<JobHuntS
     solvedProblems: files["interview-prep.json"].solvedProblems,
     milestones: files["milestones.json"].milestones,
     events: files["events.json"].events,
+    applications: files["applications.json"].applications,
+    jobLeads: files["job-leads.json"].jobLeads,
     achievements: files["achievements.json"].achievements,
   };
 }
@@ -291,6 +301,48 @@ async function updateEvent(dir: string, id: string, change: (event: Event) => Ev
     ...file,
     events: file.events.map((e: Event) => (e.id === id ? change(e) : e)),
   }));
+}
+
+/** Sets the status of the Application with `id` on `today`, which restarts its 30 days before No Response. */
+export async function setApplicationStatus(dir: string, id: string, status: SetStatus, today: LocalDate): Promise<void> {
+  await updateApplication(dir, id, (application) => withStatus(application, status, today));
+}
+
+/** Saves whether the job seeker accepted the Offer on the Application with `id`. */
+export async function setOfferAccepted(dir: string, id: string, offerAccepted: boolean): Promise<void> {
+  await updateApplication(dir, id, (application) => ({ ...application, offerAccepted }));
+}
+
+/** Changes the Application with `id` in applications.json, leaving the others as they are. */
+async function updateApplication(dir: string, id: string, change: (application: Application) => Application): Promise<void> {
+  await updateDataFile(dir, "applications.json", (file) => ({
+    ...file,
+    applications: file.applications.map((a: Application) => (a.id === id ? change(a) : a)),
+  }));
+}
+
+/** Adds a Job Lead the job seeker entered by hand. */
+export async function addJobLead(dir: string, newJobLead: NewJobLead): Promise<void> {
+  const jobLead: JobLead = { id: randomUUID(), ...newJobLead };
+  await updateDataFile(dir, "job-leads.json", (file) => ({ ...file, jobLeads: [...file.jobLeads, jobLead] }));
+}
+
+/**
+ * Turns the Job Lead with `id` into an Application dated `today`, removing the Job Lead, since a
+ * Job Lead is one not applied to yet. Returns false if there's no such Job Lead.
+ */
+export async function applyToJobLead(dir: string, id: string, today: LocalDate): Promise<boolean> {
+  let lead: JobLead | undefined;
+  // Finding and removing it in one queued update means two quick clicks can't both turn it into an
+  // Application: the second finds it already gone.
+  await updateDataFile(dir, "job-leads.json", (file) => {
+    lead = file.jobLeads.find((l: JobLead) => l.id === id);
+    return { ...file, jobLeads: file.jobLeads.filter((l: JobLead) => l.id !== id) };
+  });
+  if (!lead) return false;
+  const application = applicationFromJobLead(lead, randomUUID(), today);
+  await updateDataFile(dir, "applications.json", (file) => ({ ...file, applications: [...file.applications, application] }));
+  return true;
 }
 
 /** Checks off a Blind 75 problem. Checking it off again keeps the original date. */

@@ -1,16 +1,29 @@
+import type { JobLead, SetStatus } from "../../../core/applications.ts";
 import type { CommitmentChange } from "../../../core/commitments.ts";
-import type { ChecklistProblem, ListedEvent } from "../../../core/evaluate.ts";
-import { changeCommitment, checkOffProblem, hitMilestone, rescheduleMilestone, setGoing, uncheckProblem } from "../api.ts";
+import type { ChecklistProblem, ListedApplication, ListedEvent } from "../../../core/evaluate.ts";
+import {
+  applyToJobLead,
+  changeCommitment,
+  checkOffProblem,
+  hitMilestone,
+  rescheduleMilestone,
+  setApplicationStatus,
+  setGoing,
+  setOfferAccepted,
+  uncheckProblem,
+} from "../api.ts";
+import { ApplicationsSection } from "../components/ApplicationsSection.tsx";
 import { Blind75Checklist } from "../components/Blind75Checklist.tsx";
 import { EventDebriefForm } from "../components/EventDebriefForm.tsx";
 import { EventsSection } from "../components/EventsSection.tsx";
+import { JobLeadsSection } from "../components/JobLeadsSection.tsx";
 import { MilestoneList } from "../components/MilestoneList.tsx";
 import { TrackCard } from "../components/TrackCard.tsx";
 import { TrophyShelf } from "../components/TrophyShelf.tsx";
 import { useJobHunt } from "../hooks/useJobHunt.ts";
 
 /**
- * The Milestones, the Track cards, Events, the trophy shelf and the Blind 75 checklist, or a pending
+ * The Milestones, the Track cards, Events, Job Leads and Applications, the trophy shelf and the Blind 75 checklist, or a pending
  * Event Debrief, which blocks everything else until it's filled in. `update` runs a request and
  * redraws from the answer; `show` redraws from an answer a form already got.
  */
@@ -27,6 +40,18 @@ export function DashboardPage() {
 
   function changeGoing(event: ListedEvent, going: boolean) {
     void update(() => setGoing(event.id, going));
+  }
+
+  function applyTo(jobLead: JobLead) {
+    void update(() => applyToJobLead(jobLead.id));
+  }
+
+  function changeStatus(application: ListedApplication, status: SetStatus) {
+    void update(() => setApplicationStatus(application.id, status));
+  }
+
+  function changeOfferAccepted(application: ListedApplication, accepted: boolean) {
+    void update(() => setOfferAccepted(application.id, accepted));
   }
 
   const [pending] = evaluation.pendingDebriefs;
@@ -56,6 +81,12 @@ export function DashboardPage() {
         ))}
       </section>
       <EventsSection events={evaluation.events} onChangeGoing={changeGoing} onSaved={show} />
+      <JobLeadsSection jobLeads={evaluation.jobLeads} onApplied={applyTo} onSaved={show} />
+      <ApplicationsSection
+        applications={evaluation.applications}
+        onSetStatus={changeStatus}
+        onSetOfferAccepted={changeOfferAccepted}
+      />
       <TrophyShelf achievements={evaluation.achievements} />
       <Blind75Checklist categories={evaluation.blind75.categories} onToggle={toggleProblem} />
     </>

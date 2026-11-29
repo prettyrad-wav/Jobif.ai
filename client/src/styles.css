@@ -492,6 +492,7 @@ button.primary:disabled {
 }
 
 .events-section,
+.jobs-section,
 .debrief {
   background: white;
   border: 2px solid #e5e5e5;
@@ -501,17 +502,20 @@ button.primary:disabled {
 }
 
 .events-section h2,
+.jobs-section h2,
 .debrief h2 {
   margin: 0 0 8px;
 }
 
-.events {
+.events,
+.jobs {
   list-style: none;
   padding: 0;
   margin: 8px 0;
 }
 
-.event {
+.event,
+.job {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -521,13 +525,15 @@ button.primary:disabled {
   border-bottom: 1px solid #eee;
 }
 
-.event-details {
+.event-details,
+.job-details {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
 .event-details span,
+.job-details span,
 .event-outcome {
   color: #777;
   font-size: 0.9rem;
@@ -543,6 +549,7 @@ button.primary:disabled {
 }
 
 .add-event,
+.job-form,
 .debrief {
   display: flex;
   flex-direction: column;
@@ -550,17 +557,21 @@ button.primary:disabled {
   align-items: flex-start;
 }
 
-.add-event {
+.add-event,
+.job-form {
   margin-top: 16px;
 }
 
-.add-event h3 {
+.add-event h3,
+.job-form h3 {
   margin: 0;
   font-size: 1rem;
 }
 
 .add-event input[type="text"],
 .add-event input[type="url"],
+.job-form input[type="text"],
+.job-form input[type="url"],
 .debrief textarea {
   width: min(22em, 100%);
 }
@@ -586,7 +597,8 @@ button.primary:disabled {
   width: 100%;
 }
 
-.event-actions {
+.event-actions,
+.job-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -601,4 +613,9 @@ button.primary:disabled {
 .event .debrief {
   margin-top: 0;
   width: 100%;
+}
+
+.job.noResponse .job-details strong,
+.job.rejected .job-details strong {
+  color: #777;
 }

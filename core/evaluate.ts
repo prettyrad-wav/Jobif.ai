@@ -8,6 +8,7 @@ import {
   type EarnedAchievement,
   type StreakRecords,
 } from "./achievements.ts";
+import { applicationStatus, type Application, type ApplicationStatus, type JobLead } from "./applications.ts";
 import { BLIND_75, isBlind75Problem, neetCodeUrl } from "./blind75.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
 import { eventDate, googleCalendarUrl, isAttended, isDebriefPending, isPast, type Event } from "./events.ts";
@@ -45,6 +46,8 @@ export interface JobHuntState {
   solvedProblems: SolvedProblem[];
   milestones: Milestone[];
   events: Event[];
+  applications: Application[];
+  jobLeads: JobLead[];
   /** The Achievements recorded as earned so far. */
   achievements: EarnedAchievement[];
 }
@@ -108,6 +111,11 @@ export interface ListedEvent extends Event {
   isPast: boolean;
 }
 
+/** An Application as the dashboard shows it, with its status worked out for today. */
+export interface ListedApplication extends Omit<Application, "status"> {
+  status: ApplicationStatus;
+}
+
 export interface Evaluation {
   /** False until the job seeker finishes onboarding, which the dashboard shows first. */
   onboarded: boolean;
@@ -125,6 +133,10 @@ export interface Evaluation {
   events: ListedEvent[];
   /** Going Events whose date has passed and whose Event Debrief isn't filled in. The dashboard blocks until there are none. */
   pendingDebriefs: ListedEvent[];
+  /** Every Application, most recently applied first. */
+  applications: ListedApplication[];
+  /** Job Leads not applied to yet, in the order they were added. */
+  jobLeads: JobLead[];
 }
 
 export function evaluate(state: JobHuntState, now: Date): Evaluation {
@@ -198,7 +210,11 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
   const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isBlind75Problem));
   const milestones = milestoneStatuses(state.milestones, today);
   const eventsAttended = state.events.filter(isAttended).length;
-  const achievements = achievementStatuses({ solved, milestones, eventsAttended, ...streakRecords }, state.achievements, now);
+  const achievements = achievementStatuses(
+    { solved, milestones, eventsAttended, applications: state.applications, ...streakRecords },
+    state.achievements,
+    now,
+  );
 
   // `[...state.events]` copies the list first, because `sort` reorders the list it's called on.
   // "YYYY-MM-DDTHH:mm" strings sort in time order, like LocalDates do.
@@ -206,6 +222,11 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
     .map((e) => ({ ...e, calendarUrl: googleCalendarUrl(e, timeZone), isPast: isPast(e, today) }));
   const pendingDebriefs = events.filter((e) => isDebriefPending(e, today));
+
+  // Copied before sorting, like the Events. LocalDates sort in date order; `b` before `a` puts the newest first.
+  const applications = [...state.applications]
+    .sort((a, b) => b.appliedOn.localeCompare(a.appliedOn))
+    .map((a) => ({ ...a, status: applicationStatus(a, today) }));
 
   return {
     onboarded: state.settings.onboardedAt !== null,
@@ -216,6 +237,8 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     achievements,
     events,
     pendingDebriefs,
+    applications,
+    jobLeads: state.jobLeads,
   };
 }
 
@@ -287,6 +310,9 @@ function actionDates(state: JobHuntState, track: Track, timeZone: string): Local
       // An Event counts on the day it happened, once its Event Debrief says the job seeker went.
       // `startsAt` is already a time in their zone, so no time-zone conversion is needed.
       return state.events.filter(isAttended).map(eventDate);
+    case "application":
+      // `appliedOn` is already a date in their zone. Every Application sent counts, whatever its status now.
+      return state.applications.map((a) => a.appliedOn);
     default:
       // The other Tracks start counting in their own slices.
       return [];

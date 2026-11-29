@@ -1,6 +1,8 @@
 // Achievements: permanent awards, each one separate, with no levels. The full list and
-// triggers are in docs/achievements.md. So far this has the Milestone, Networking, Interview Prep and Streak ones.
+// triggers are in docs/achievements.md. So far this has the Milestone, Networking, Application,
+// Interview Prep and Streak ones.
 
+import type { Application } from "./applications.ts";
 import { BLIND_75 } from "./blind75.ts";
 import type { MilestoneStatus } from "./milestones.ts";
 import type { PeriodKind } from "./period.ts";
@@ -53,6 +55,7 @@ export interface AchievementFacts extends StreakRecords {
   milestones: readonly MilestoneStatus[];
   /** How many Events an Event Debrief confirmed the job seeker went to. */
   eventsAttended: number;
+  applications: readonly Application[];
 }
 
 const BLIND_75_SIZE = BLIND_75.reduce((total, category) => total + category.problems.length, 0);
@@ -109,6 +112,47 @@ const ACHIEVEMENTS: readonly Achievement[] = [
   regularAchievement(10),
   regularAchievement(25),
   {
+    id: "shotTaken",
+    name: "Shot Taken",
+    description: "Send your first Application.",
+    track: "application",
+    isEarned: (facts) => facts.applications.length >= 1,
+  },
+  volumeAchievement(10),
+  volumeAchievement(25),
+  volumeAchievement(50),
+  volumeAchievement(100),
+  {
+    id: "callback",
+    name: "Callback",
+    description: "Get an Application to Interviewing.",
+    track: "application",
+    // An Application that jumped straight to an Offer got a callback too. One that went on to be
+    // Rejected has already earned this, since Achievements are recorded as soon as they're earned.
+    isEarned: (facts) => facts.applications.some((a) => a.status === "interviewing" || a.status === "offer"),
+  },
+  {
+    id: "thickSkin",
+    name: "Thick Skin",
+    description: "Have 10 Applications Rejected. Rejection is part of the process.",
+    track: "application",
+    isEarned: (facts) => facts.applications.filter((a) => a.status === "rejected").length >= 10,
+  },
+  {
+    id: "offer",
+    name: "Offer!",
+    description: "Get an Application to Offer.",
+    track: "application",
+    isEarned: (facts) => facts.applications.some((a) => a.status === "offer"),
+  },
+  {
+    id: "hired",
+    name: "Hired",
+    description: "Accept an Offer. The final Achievement.",
+    track: "application",
+    isEarned: (facts) => facts.applications.some((a) => a.status === "offer" && a.offerAccepted),
+  },
+  {
     id: "firstSolve",
     name: "First Solve",
     description: "Check off your first Blind 75 problem.",
@@ -159,6 +203,17 @@ function regularAchievement(needed: number): Achievement {
     description: `Go to ${needed} Events.`,
     track: "networking",
     isEarned: (facts) => facts.eventsAttended >= needed,
+  };
+}
+
+/** Volume (10), (25), (50) or (100): earned for sending `needed` Applications, whatever came of them. */
+function volumeAchievement(needed: number): Achievement {
+  return {
+    id: `volume${needed}`,
+    name: `Volume (${needed})`,
+    description: `Send ${needed} Applications.`,
+    track: "application",
+    isEarned: (facts) => facts.applications.length >= needed,
   };
 }
 
