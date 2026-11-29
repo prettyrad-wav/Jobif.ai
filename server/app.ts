@@ -7,6 +7,8 @@
 import { join } from "node:path";
 import express from "express";
 import { commitmentsRouter } from "./routes/commitments.ts";
+import { contactsRouter } from "./routes/contacts.ts";
+import { conversationsRouter } from "./routes/conversations.ts";
 import { evaluationRouter } from "./routes/evaluation.ts";
 import { eventsRouter } from "./routes/events.ts";
 import { interviewPrepRouter } from "./routes/interviewPrep.ts";
@@ -37,6 +39,8 @@ export function createApp(repoDir: string, { clientDir, now = () => new Date() }
   app.use("/api/evaluation", evaluationRouter);
   app.use("/api/commitments", commitmentsRouter);
   app.use("/api/events", eventsRouter);
+  app.use("/api/contacts", contactsRouter);
+  app.use("/api/conversations", conversationsRouter);
   app.use("/api/interview-prep", interviewPrepRouter);
   app.use("/api/onboarding", onboardingRouter);
   app.use("/api/settings", settingsRouter);

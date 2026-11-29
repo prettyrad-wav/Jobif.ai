@@ -1,6 +1,8 @@
 // Events: in-person networking events the job seeker may go to, and the Event Debrief that
 // follows one they were going to. Pure, like the rest of core: no files, no network.
 
+import { parseContactDetails, type Contact, type ContactDetails } from "./contacts.ts";
+import { isWebLink, optionalText } from "./formFields.ts";
 import { isLocalDate, type LocalDate } from "./period.ts";
 
 /** The job seeker's answers in an Event Debrief. */
@@ -152,52 +154,104 @@ export function parseNewEvent(body: any): NewEventResult {
   return errors.length === 0 ? { ok: true, event: { name, startsAt, location, url } } : { ok: false, errors };
 }
 
-export type DebriefResult = { ok: true; debrief: EventDebrief } | { ok: false; errors: string[] };
+/** The Contacts an Event Debrief adds, edits and deletes among the people met at its Event. */
+export interface DebriefContactChanges {
+  added: ContactDetails[];
+  edited: { id: string; details: ContactDetails }[];
+  removedIds: string[];
+}
+
+export type DebriefResult =
+  | { ok: true; debrief: EventDebrief; contactChanges: DebriefContactChanges | null }
+  | { ok: false; errors: string[] };
 
 /**
- * Checks the Event Debrief the dashboard sends. Only whether they went is required: the rest can
- * be filled in later by editing it, so a missing answer is saved as none. If they didn't go, there
- * was no one to meet, so the meeting answers are saved as 0 and false whatever was sent.
- * @param body the request body: untrusted JSON, so every field is checked
- * @param now when it's saved
+ * Checks the Event Debrief the dashboard sends for `event`. Only whether they went is required,
+ * and once saved it can't change. Meeting people means they went.
+ *
+ * `contacts`, when sent, is the full list of people met at the Event: rows with an `id` edit
+ * that Contact, rows without one add a Contact, and Contacts from this Event left out are
+ * removed. Leaving `contacts` out keeps them as they are.
+ * @param eventContacts the Contacts already met at `event`
  */
-export function parseDebrief(body: any, now: Date): DebriefResult {
+export function parseDebrief(body: any, event: Event, eventContacts: readonly Contact[], now: Date): DebriefResult {
   const errors: string[] = [];
   const notes = typeof body?.notes === "string" ? body.notes.trim() : "";
   const completedAt = now.toISOString();
+  const people = body?.contacts;
 
   const attended = body?.attended;
   if (typeof attended !== "boolean") {
     errors.push("Say whether you went to the Event.");
+  } else if (event.debrief && attended !== event.debrief.attended) {
+    errors.push("You've already said whether you went to this Event, and that can't change.");
   } else if (!attended) {
+    if (Array.isArray(people) && people.length > 0) {
+      return { ok: false, errors: ["You met people at this Event, so you went to it."] };
+    }
     return {
       ok: true,
       debrief: { attended, peopleTalkedTo: 0, exchangedContactInfo: false, leadsOrOffers: false, notes, completedAt },
+      contactChanges: null,
     };
   }
 
-  // `?? 0` and `?? false` fill in an answer that was left out (undefined) or sent as null.
   const peopleTalkedTo = body?.peopleTalkedTo ?? 0;
-  const exchangedContactInfo = body?.exchangedContactInfo ?? false;
+  const saidExchanged = body?.exchangedContactInfo ?? false;
   const leadsOrOffers = body?.leadsOrOffers ?? false;
   if (!Number.isInteger(peopleTalkedTo) || peopleTalkedTo < 0) {
     errors.push("The number of people you talked to must be a whole number, 0 or more.");
   }
-  if (typeof exchangedContactInfo !== "boolean") {
+  if (typeof saidExchanged !== "boolean") {
     errors.push("Say whether you exchanged contact info with anyone with true or false.");
   }
   if (typeof leadsOrOffers !== "boolean") errors.push("Say whether any leads or offers came out of it with true or false.");
 
+  const contactChanges = people === undefined ? null : parsePeopleMet(people, event, eventContacts, errors);
+  const contactsAfter = contactChanges
+    ? contactChanges.added.length + contactChanges.edited.length
+    : eventContacts.length;
+  const exchangedContactInfo = contactsAfter > 0 || saidExchanged;
+
   if (errors.length > 0) return { ok: false, errors };
-  return { ok: true, debrief: { attended, peopleTalkedTo, exchangedContactInfo, leadsOrOffers, notes, completedAt } };
+  return {
+    ok: true,
+    debrief: { attended: true, peopleTalkedTo, exchangedContactInfo, leadsOrOffers, notes, completedAt },
+    contactChanges,
+  };
 }
 
-/** Trimmed text, or null for a missing or blank answer. */
-function optionalText(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-}
-
-function isWebLink(value: string): boolean {
-  // `URL.canParse` checks a link without throwing on a bad one.
-  return URL.canParse(value) && ["http:", "https:"].includes(new URL(value).protocol);
+/** Works out the Contact changes from the Debrief's list of people met, adding any problems to `errors`. */
+function parsePeopleMet(
+  people: unknown,
+  event: Event,
+  eventContacts: readonly Contact[],
+  errors: string[],
+): DebriefContactChanges {
+  const changes: DebriefContactChanges = { added: [], edited: [], removedIds: [] };
+  if (!Array.isArray(people)) {
+    errors.push("Send the people you met as a list.");
+    return changes;
+  }
+  people.forEach((person, i) => {
+    const label = `Person ${i + 1}`;
+    if (person?.id === undefined || person?.id === null) {
+      const result = parseContactDetails({ whereMet: event.name, ...person });
+      if (result.ok) changes.added.push(result.details);
+      else errors.push(...result.errors.map((error) => `${label}: ${error}`));
+      return;
+    }
+    const existing = eventContacts.find((c) => c.id === person.id);
+    if (!existing) {
+      errors.push(`${label}: That Contact isn't one you met at this Event.`);
+      return;
+    }
+    // Fields left out keep their saved values.
+    const result = parseContactDetails({ ...existing, ...person });
+    if (result.ok) changes.edited.push({ id: existing.id, details: result.details });
+    else errors.push(...result.errors.map((error) => `${label}: ${error}`));
+  });
+  const keptIds = new Set(changes.edited.map((e) => e.id));
+  changes.removedIds = eventContacts.filter((c) => !keptIds.has(c.id)).map((c) => c.id);
+  return changes;
 }

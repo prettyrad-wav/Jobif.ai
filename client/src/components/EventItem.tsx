@@ -50,10 +50,12 @@ export function EventItem({
    */
   function actions() {
     if (event.debrief) {
+      const met = event.contactsMet.length;
       return (
         <span className="event-actions">
           <span className="event-outcome">
-            {event.debrief.attended ? `✅ Went, talked to ${event.debrief.peopleTalkedTo}` : "Didn't go"}
+            ✅ Went, talked to {event.debrief.peopleTalkedTo}
+            {met > 0 && ` · ${met} ${met === 1 ? "Contact" : "Contacts"}`}
           </span>{" "}
           <button type="button" className="link-button" onClick={() => setEditingDebrief(true)}>
             Edit Debrief

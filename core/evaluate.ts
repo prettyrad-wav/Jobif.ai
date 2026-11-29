@@ -10,6 +10,8 @@ import {
 } from "./achievements.ts";
 import { BLIND_75, isBlind75Problem, neetCodeUrl } from "./blind75.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
+import type { Contact } from "./contacts.ts";
+import type { Conversation } from "./conversations.ts";
 import { eventDate, googleCalendarUrl, isAttended, isDebriefPending, isPast, type Event } from "./events.ts";
 import { milestoneStatuses, type Milestone, type MilestoneStatus } from "./milestones.ts";
 import {
@@ -45,6 +47,8 @@ export interface JobHuntState {
   solvedProblems: SolvedProblem[];
   milestones: Milestone[];
   events: Event[];
+  contacts: Contact[];
+  conversations: Conversation[];
   /** The Achievements recorded as earned so far. */
   achievements: EarnedAchievement[];
 }
@@ -106,6 +110,8 @@ export interface ListedEvent extends Event {
   calendarUrl: string;
   /** Whether its date has passed in the job seeker's time zone. */
   isPast: boolean;
+  /** The Contacts met there, from its Event Debrief. */
+  contactsMet: Contact[];
 }
 
 export interface Evaluation {
@@ -125,6 +131,10 @@ export interface Evaluation {
   events: ListedEvent[];
   /** Going Events whose date has passed and whose Event Debrief isn't filled in. The dashboard blocks until there are none. */
   pendingDebriefs: ListedEvent[];
+  /** Every Contact, by name. */
+  contacts: Contact[];
+  /** Every Conversation, most recent first. */
+  conversations: Conversation[];
 }
 
 export function evaluate(state: JobHuntState, now: Date): Evaluation {
@@ -198,14 +208,34 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
   const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isBlind75Problem));
   const milestones = milestoneStatuses(state.milestones, today);
   const eventsAttended = state.events.filter(isAttended).length;
-  const achievements = achievementStatuses({ solved, milestones, eventsAttended, ...streakRecords }, state.achievements, now);
+  const achievements = achievementStatuses(
+    {
+      solved,
+      milestones,
+      eventsAttended,
+      contacts: state.contacts.length,
+      contactsReachedOut: state.contacts.filter((c) => c.reachedOut).length,
+      conversations: state.conversations.length,
+      ...streakRecords,
+    },
+    state.achievements,
+    now,
+  );
 
   // `[...state.events]` copies the list first, because `sort` reorders the list it's called on.
   // "YYYY-MM-DDTHH:mm" strings sort in time order, like LocalDates do.
   const events = [...state.events]
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
-    .map((e) => ({ ...e, calendarUrl: googleCalendarUrl(e, timeZone), isPast: isPast(e, today) }));
+    .map((e) => ({
+      ...e,
+      calendarUrl: googleCalendarUrl(e, timeZone),
+      isPast: isPast(e, today),
+      contactsMet: state.contacts.filter((c) => c.eventId === e.id),
+    }));
   const pendingDebriefs = events.filter((e) => isDebriefPending(e, today));
+  // `sensitivity: "base"` compares letters without caring about case or accents.
+  const contacts = [...state.contacts].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  const conversations = [...state.conversations].sort((a, b) => b.date.localeCompare(a.date));
 
   return {
     onboarded: state.settings.onboardedAt !== null,
@@ -216,6 +246,8 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     achievements,
     events,
     pendingDebriefs,
+    contacts,
+    conversations,
   };
 }
 
@@ -284,9 +316,10 @@ function actionDates(state: JobHuntState, track: Track, timeZone: string): Local
     case "interviewPrep":
       return state.solvedProblems.map((p) => localDate(new Date(p.solvedAt), timeZone));
     case "networking":
-      // An Event counts on the day it happened, once its Event Debrief says the job seeker went.
-      // `startsAt` is already a time in their zone, so no time-zone conversion is needed.
-      return state.events.filter(isAttended).map(eventDate);
+      // An Event counts on the day it happened, once its Event Debrief says the job seeker went,
+      // and a Conversation on the day it happened. Both are already dates in the job seeker's
+      // zone, so no time-zone conversion is needed.
+      return [...state.events.filter(isAttended).map(eventDate), ...state.conversations.map((c) => c.date)];
     default:
       // The other Tracks start counting in their own slices.
       return [];

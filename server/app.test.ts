@@ -284,7 +284,9 @@ describe("server", () => {
       const { events } = await readDataFile("events.json");
       expect(events).toEqual([{ id: expect.any(String), ...tampaJs, status: "notGoing", debrief: null }]);
       const evaluation = await response.json();
-      expect(evaluation.events).toEqual([{ ...events[0], calendarUrl: expect.stringContaining("calendar.google.com"), isPast: false }]);
+      expect(evaluation.events).toEqual([
+        { ...events[0], calendarUrl: expect.stringContaining("calendar.google.com"), isPast: false, contactsMet: [] },
+      ]);
     });
 
     it("saves a blank location and link as none", async () => {
@@ -451,18 +453,156 @@ describe("server", () => {
         expect((await readDataFile("events.json")).events[0].debrief).toBeNull();
       });
 
-      it("can be edited after it's filled in, and the change counts", async () => {
-        await send("PUT", "/api/commitments/networking", { target: 2, period: "month" });
+      it("can be edited after it's filled in", async () => {
         const id = await wentYesterday();
-        await send("PUT", `/api/events/${id}/debrief`, { ...answers, attended: false });
+        await send("PUT", `/api/events/${id}/debrief`, answers);
         now = new Date("2026-11-26T08:00:00Z");
 
-        const response = await send("PUT", `/api/events/${id}/debrief`, answers);
+        const response = await send("PUT", `/api/events/${id}/debrief`, { ...answers, peopleTalkedTo: 6, notes: "And an engineer." });
 
         expect(response.status).toBe(200);
-        expect((await readDataFile("events.json")).events[0].debrief).toEqual({ ...answers, completedAt: "2026-11-26T08:00:00.000Z" });
-        const networking = (await response.json()).tracks.find((t: { track: string }) => t.track === "networking");
-        expect(networking.progress.done).toBe(1);
+        expect((await readDataFile("events.json")).events[0].debrief).toEqual({
+          ...answers,
+          peopleTalkedTo: 6,
+          notes: "And an engineer.",
+          completedAt: "2026-11-26T08:00:00.000Z",
+        });
+      });
+
+      it("can't change whether they went once it's saved, either way", async () => {
+        const went = await wentYesterday();
+        const skipped = await wentYesterday();
+        await send("PUT", `/api/events/${went}/debrief`, answers);
+        await send("PUT", `/api/events/${skipped}/debrief`, { attended: false });
+
+        for (const [id, attended] of [[went, false], [skipped, true]] as const) {
+          const response = await send("PUT", `/api/events/${id}/debrief`, { attended });
+          expect(response.status).toBe(400);
+          expect((await response.json()).errors).toEqual(["You've already said whether you went to this Event, and that can't change."]);
+        }
+        const saved = (await readDataFile("events.json")).events.map((e: { debrief: { attended: boolean } }) => e.debrief.attended);
+        expect(saved).toEqual([true, false]);
+      });
+
+      describe("Contacts met there", () => {
+        const ada = { name: "Ada Lovelace", email: "ada@example.com" };
+        const grace = { name: "Grace Hopper", linkedIn: "https://www.linkedin.com/in/grace", notes: "Hiring in Q1." };
+
+        async function contacts() {
+          return (await readDataFile("contacts.json")).contacts;
+        }
+
+        it("adds the people met as Contacts, met at the Event, and notes that contact info was exchanged", async () => {
+          const id = await wentYesterday();
+
+          const response = await send("PUT", `/api/events/${id}/debrief`, { attended: true, contacts: [ada, grace] });
+
+          expect(response.status).toBe(200);
+          expect(await contacts()).toEqual([
+            {
+              id: expect.any(String),
+              name: "Ada Lovelace",
+              email: "ada@example.com",
+              linkedIn: null,
+              phone: null,
+              website: null,
+              whereMet: "Tampa JS Meetup",
+              notes: "",
+              eventId: id,
+              reachedOut: false,
+            },
+            {
+              id: expect.any(String),
+              name: "Grace Hopper",
+              email: null,
+              linkedIn: "https://www.linkedin.com/in/grace",
+              phone: null,
+              website: null,
+              whereMet: "Tampa JS Meetup",
+              notes: "Hiring in Q1.",
+              eventId: id,
+              reachedOut: false,
+            },
+          ]);
+          expect((await readDataFile("events.json")).events[0].debrief.exchangedContactInfo).toBe(true);
+          const evaluation = await response.json();
+          expect(evaluation.events[0].contactsMet.map((c: { name: string }) => c.name)).toEqual(["Ada Lovelace", "Grace Hopper"]);
+          expect(evaluation.achievements.find((a: { id: string }) => a.id === "helloWorld")).toMatchObject({ isNew: true });
+        });
+
+        it("edits, adds and removes the people met when the Debrief is edited", async () => {
+          const id = await wentYesterday();
+          await send("PUT", `/api/events/${id}/debrief`, { attended: true, contacts: [ada, grace] });
+          const [savedAda, savedGrace] = await contacts();
+          await send("PUT", `/api/contacts/${savedAda.id}/reached-out`, { reachedOut: true });
+
+          const response = await send("PUT", `/api/events/${id}/debrief`, {
+            attended: true,
+            contacts: [{ id: savedAda.id, name: "Ada King", phone: "(813) 555-0100" }, { name: "Linus", website: "https://linus.dev" }],
+          });
+
+          expect(response.status).toBe(200);
+          const after = await contacts();
+          expect(after.map((c: { name: string }) => c.name)).toEqual(["Ada King", "Linus"]);
+          // Fields left out keep their saved values.
+          expect(after[0]).toMatchObject({ id: savedAda.id, email: "ada@example.com", phone: "(813) 555-0100", reachedOut: true });
+          expect(after.some((c: { id: string }) => c.id === savedGrace.id)).toBe(false);
+        });
+
+        it("keeps the people met as they are when the Debrief is edited without them", async () => {
+          const id = await wentYesterday();
+          await send("PUT", `/api/events/${id}/debrief`, { attended: true, contacts: [ada] });
+          const before = await contacts();
+
+          await send("PUT", `/api/events/${id}/debrief`, { attended: true, notes: "Edited." });
+
+          expect(await contacts()).toEqual(before);
+        });
+
+        it("can't edit a Contact met somewhere else", async () => {
+          await send("POST", "/api/contacts", ada);
+          const [byHand] = await contacts();
+          const id = await wentYesterday();
+
+          const response = await send("PUT", `/api/events/${id}/debrief`, { attended: true, contacts: [{ ...ada, id: byHand.id }] });
+
+          expect(response.status).toBe(400);
+          expect((await response.json()).errors).toEqual(["Person 1: That Contact isn't one you met at this Event."]);
+        });
+
+        it("rejects people met at an Event the job seeker says they didn't go to", async () => {
+          const id = await wentYesterday();
+
+          const response = await send("PUT", `/api/events/${id}/debrief`, { attended: false, contacts: [ada] });
+
+          expect(response.status).toBe(400);
+          expect((await response.json()).errors).toEqual(["You met people at this Event, so you went to it."]);
+          expect(await contacts()).toEqual([]);
+          expect((await readDataFile("events.json")).events[0].debrief).toBeNull();
+        });
+
+        it("rejects the Debrief if a Contact isn't filled in properly, saving neither", async () => {
+          const id = await wentYesterday();
+
+          const response = await send("PUT", `/api/events/${id}/debrief`, { attended: true, contacts: [ada, { name: "" }] });
+
+          expect(response.status).toBe(400);
+          expect((await response.json()).errors).toEqual([
+            "Person 2: Give the Contact a name.",
+            "Person 2: Add an email, LinkedIn, phone number or website, so you can reach them.",
+          ]);
+          expect(await contacts()).toEqual([]);
+          expect((await readDataFile("events.json")).events[0].debrief).toBeNull();
+        });
+
+        it("rejects people met that aren't sent as a list", async () => {
+          const id = await wentYesterday();
+
+          const response = await send("PUT", `/api/events/${id}/debrief`, { attended: true, contacts: "Ada" });
+
+          expect(response.status).toBe(400);
+          expect((await response.json()).errors).toEqual(["Send the people you met as a list."]);
+        });
       });
 
       it("can't be filled in for an Event they weren't going to, or one that hasn't happened yet", async () => {
@@ -477,6 +617,254 @@ describe("server", () => {
         const debriefs = (await readDataFile("events.json")).events.map((e: { debrief: unknown }) => e.debrief);
         expect(debriefs).toEqual([null, null]);
       });
+    });
+  });
+
+  describe("Contacts", () => {
+    const ada = { name: "Ada Lovelace", email: "ada@example.com", linkedIn: "", whereMet: "Coffee shop on 7th", notes: "Rust meetup organiser." };
+
+    it("adds a Contact by hand, who hasn't reached out yet, and earns Hello, World", async () => {
+      const response = await send("POST", "/api/contacts", ada);
+
+      expect(response.status).toBe(200);
+      const { contacts } = await readDataFile("contacts.json");
+      expect(contacts).toEqual([
+        {
+          id: expect.any(String),
+          name: "Ada Lovelace",
+          email: "ada@example.com",
+          linkedIn: null,
+          phone: null,
+          website: null,
+          whereMet: "Coffee shop on 7th",
+          notes: "Rust meetup organiser.",
+          eventId: null,
+          reachedOut: false,
+        },
+      ]);
+      const evaluation = await response.json();
+      expect(evaluation.contacts).toEqual(contacts);
+      expect(evaluation.achievements.find((a: { id: string }) => a.id === "helloWorld")).toMatchObject({ isNew: true });
+    });
+
+    it("takes any one of an email, LinkedIn, phone number or website as a way to reach them", async () => {
+      const ways = [
+        { email: "grace@example.com" },
+        { linkedIn: "https://www.linkedin.com/in/grace" },
+        { phone: "+1 (813) 555-0100" },
+        { website: "https://grace.dev" },
+      ];
+      for (const way of ways) {
+        expect((await send("POST", "/api/contacts", { name: "Grace", ...way })).status).toBe(200);
+      }
+
+      const saved = (await readDataFile("contacts.json")).contacts;
+      expect(saved.map((c: object) => Object.entries(c).filter(([k, v]) => ["email", "linkedIn", "phone", "website"].includes(k) && v))).toEqual(
+        ways.map((way) => Object.entries(way)),
+      );
+    });
+
+    it("rejects a Contact without a name or any way to reach them, saving nothing", async () => {
+      const response = await send("POST", "/api/contacts", { name: " ", email: "", linkedIn: "", phone: " ", website: "" });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual([
+        "Give the Contact a name.",
+        "Add an email, LinkedIn, phone number or website, so you can reach them.",
+      ]);
+      expect((await readDataFile("contacts.json")).contacts).toEqual([]);
+    });
+
+    it("rejects ways to reach them that don't look right", async () => {
+      const response = await send("POST", "/api/contacts", {
+        name: "Ada",
+        email: "ada at example",
+        linkedIn: "linkedin.com/in/ada",
+        phone: "call me",
+        website: "ada.dev",
+      });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual([
+        "The email address doesn't look right.",
+        "The LinkedIn link must be a web address starting with http:// or https://.",
+        "The phone number doesn't look right.",
+        "The website must be a web address starting with http:// or https://.",
+      ]);
+    });
+
+    /** Adds `ada` (or the given Contact) by hand and returns its id. */
+    async function addContact(details: object = ada): Promise<string> {
+      const before = (await readDataFile("contacts.json")).contacts.length;
+      await send("POST", "/api/contacts", details);
+      return (await readDataFile("contacts.json")).contacts[before].id;
+    }
+
+    it("edits a Contact's details, keeping whether they've reached out", async () => {
+      const id = await addContact();
+      await send("PUT", `/api/contacts/${id}/reached-out`, { reachedOut: true });
+
+      const response = await send("PUT", `/api/contacts/${id}`, {
+        name: "Ada King",
+        phone: "813-555-0100",
+        whereMet: "Tampa JS Meetup",
+        notes: "",
+      });
+
+      expect(response.status).toBe(200);
+      expect((await readDataFile("contacts.json")).contacts).toEqual([
+        {
+          id,
+          name: "Ada King",
+          email: null,
+          linkedIn: null,
+          phone: "813-555-0100",
+          website: null,
+          whereMet: "Tampa JS Meetup",
+          notes: "",
+          eventId: null,
+          reachedOut: true,
+        },
+      ]);
+    });
+
+    it("rejects an edit that leaves no way to reach them, keeping the Contact as it was", async () => {
+      const id = await addContact();
+      const before = await readDataFile("contacts.json");
+
+      const response = await send("PUT", `/api/contacts/${id}`, { ...ada, email: "" });
+
+      expect(response.status).toBe(400);
+      expect(await readDataFile("contacts.json")).toEqual(before);
+    });
+
+    it("checks and unchecks reached out, earning They Wrote Back the first time", async () => {
+      const id = await addContact();
+
+      const checked = await send("PUT", `/api/contacts/${id}/reached-out`, { reachedOut: true });
+      expect(checked.status).toBe(200);
+      expect((await readDataFile("contacts.json")).contacts[0].reachedOut).toBe(true);
+      expect((await checked.json()).achievements.find((a: { id: string }) => a.id === "theyWroteBack")).toMatchObject({ isNew: true });
+
+      await send("PUT", `/api/contacts/${id}/reached-out`, { reachedOut: false });
+      expect((await readDataFile("contacts.json")).contacts[0].reachedOut).toBe(false);
+    });
+
+    it("rejects a reached out answer that isn't true or false", async () => {
+      const id = await addContact();
+
+      const response = await send("PUT", `/api/contacts/${id}/reached-out`, { reachedOut: "yes" });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual(["Say whether they've reached out with true or false."]);
+    });
+
+    it("deletes a Contact, keeping Conversations with them but unlinked", async () => {
+      await setTimeZone("UTC");
+      const id = await addContact();
+      const other = await addContact({ name: "Grace", email: "grace@example.com" });
+      await send("POST", "/api/conversations", { contactId: id, date: "2026-11-24" });
+
+      const response = await send("DELETE", `/api/contacts/${id}`);
+
+      expect(response.status).toBe(200);
+      expect((await readDataFile("contacts.json")).contacts.map((c: { id: string }) => c.id)).toEqual([other]);
+      expect((await readDataFile("conversations.json")).conversations[0]).toMatchObject({ who: "Ada Lovelace", contactId: null });
+    });
+
+    it("can't change or delete a Contact that doesn't exist", async () => {
+      expect((await send("PUT", "/api/contacts/no-such-contact", ada)).status).toBe(404);
+      expect((await send("PUT", "/api/contacts/no-such-contact/reached-out", { reachedOut: true })).status).toBe(404);
+      expect((await send("DELETE", "/api/contacts/no-such-contact")).status).toBe(404);
+    });
+  });
+
+  describe("Conversations", () => {
+    beforeEach(() => setTimeZone("UTC"));
+
+    it("logs a Conversation, counts it toward the Networking Commitment and earns In The Wild", async () => {
+      await send("PUT", "/api/commitments/networking", { target: 2, period: "week" });
+
+      const response = await send("POST", "/api/conversations", {
+        who: " Grace Hopper ",
+        date: "2026-11-24",
+        notes: "Coffee. She'll intro me to her team lead.",
+      });
+
+      expect(response.status).toBe(200);
+      const { conversations } = await readDataFile("conversations.json");
+      expect(conversations).toEqual([
+        {
+          id: expect.any(String),
+          who: "Grace Hopper",
+          date: "2026-11-24",
+          notes: "Coffee. She'll intro me to her team lead.",
+          contactId: null,
+        },
+      ]);
+      const evaluation = await response.json();
+      expect(evaluation.conversations).toEqual(conversations);
+      expect(evaluation.tracks.find((t: { track: string }) => t.track === "networking").progress).toMatchObject({ done: 1, target: 2 });
+      expect(evaluation.achievements.find((a: { id: string }) => a.id === "inTheWild")).toMatchObject({ isNew: true });
+    });
+
+    it("links a Conversation to a Contact, taking their name", async () => {
+      await send("POST", "/api/contacts", { name: "Ada Lovelace", email: "ada@example.com" });
+      const [ada] = (await readDataFile("contacts.json")).contacts;
+
+      const response = await send("POST", "/api/conversations", { contactId: ada.id, date: "2026-11-25" });
+
+      expect(response.status).toBe(200);
+      expect((await readDataFile("conversations.json")).conversations[0]).toMatchObject({ who: "Ada Lovelace", contactId: ada.id, notes: "" });
+    });
+
+    it("adds a new Contact with the Conversation and links them", async () => {
+      const response = await send("POST", "/api/conversations", {
+        newContact: { name: "Linus", phone: "813 555 0100", whereMet: "Coffee shop" },
+        date: "2026-11-25",
+      });
+
+      expect(response.status).toBe(200);
+      const [linus] = (await readDataFile("contacts.json")).contacts;
+      expect(linus).toMatchObject({ name: "Linus", phone: "813 555 0100", whereMet: "Coffee shop", eventId: null });
+      expect((await readDataFile("conversations.json")).conversations[0]).toMatchObject({ who: "Linus", contactId: linus.id });
+    });
+
+    it("rejects a new Contact that isn't filled in properly, saving neither", async () => {
+      const response = await send("POST", "/api/conversations", { newContact: { name: "Linus" }, date: "2026-11-25" });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual(["Add an email, LinkedIn, phone number or website, so you can reach them."]);
+      expect((await readDataFile("contacts.json")).contacts).toEqual([]);
+      expect((await readDataFile("conversations.json")).conversations).toEqual([]);
+    });
+
+    it("rejects a Conversation without a who or a real date, saving nothing", async () => {
+      const response = await send("POST", "/api/conversations", { who: " ", date: "2026-02-30" });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual(["Say who the Conversation was with.", "Enter the date of the Conversation."]);
+      expect((await readDataFile("conversations.json")).conversations).toEqual([]);
+    });
+
+    it("rejects a Contact that doesn't exist", async () => {
+      const response = await send("POST", "/api/conversations", { contactId: "no-such-contact", date: "2026-11-25" });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual(["That Contact doesn't exist. It may have been removed."]);
+    });
+
+    it("rejects a Conversation dated after today in the job seeker's time zone", async () => {
+      await setTimeZone("America/New_York");
+      // 23:00 on 24 November in New York, though it's already the 25th in UTC.
+      now = new Date("2026-11-25T04:00:00Z");
+
+      const tomorrow = await send("POST", "/api/conversations", { who: "Grace", date: "2026-11-25" });
+      expect(tomorrow.status).toBe(400);
+      expect((await tomorrow.json()).errors).toEqual(["Log a Conversation once it has happened, not before."]);
+
+      const today = await send("POST", "/api/conversations", { who: "Grace", date: "2026-11-24" });
+      expect(today.status).toBe(200);
     });
   });
 

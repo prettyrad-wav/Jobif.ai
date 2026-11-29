@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 // `type JobHuntState` inside the braces imports just that name as a type, next to the normal `evaluate` import.
 import { evaluate, type JobHuntState } from "./evaluate.ts";
+import type { Contact } from "./contacts.ts";
+import type { Conversation } from "./conversations.ts";
 import type { Event, EventDebrief } from "./events.ts";
 import { addDays } from "./period.ts";
 
@@ -12,6 +14,8 @@ function jobHunt(overrides: Partial<JobHuntState> = {}): JobHuntState {
     solvedProblems: [],
     milestones: [],
     events: [],
+    contacts: [],
+    conversations: [],
     achievements: [],
     ...overrides,
   };
@@ -42,6 +46,28 @@ function debrief(overrides: Partial<EventDebrief> = {}): EventDebrief {
     completedAt: "2026-11-25T09:00:00Z",
     ...overrides,
   };
+}
+
+/** A Contact added by hand, who hasn't reached out yet, unless `overrides` says otherwise. */
+function contact(overrides: Partial<Contact> = {}): Contact {
+  return {
+    id: "ada",
+    name: "Ada Lovelace",
+    email: "ada@example.com",
+    linkedIn: null,
+    phone: null,
+    website: null,
+    whereMet: "Tampa JS Meetup",
+    notes: "",
+    eventId: null,
+    reachedOut: false,
+    ...overrides,
+  };
+}
+
+/** A Conversation with no Contact linked, unless `overrides` says otherwise. */
+function conversation(overrides: Partial<Conversation> = {}): Conversation {
+  return { id: "coffee", who: "Grace Hopper", date: "2026-11-20", notes: "", contactId: null, ...overrides };
 }
 
 /** The Achievement with `id`, as `evaluate` reports it at `now`. */
@@ -730,6 +756,21 @@ describe("evaluate", () => {
 
       expect(networking(state, "2026-11-26T12:00:00Z").streak).toEqual({ count: 2, freezes: 0 });
     });
+
+    it("counts Conversations on the day they happened, alongside attended Events", () => {
+      const state = jobHunt({
+        commitments: [{ track: "networking", target: 3, period: "week", startsOn: "2026-11-23" }],
+        events: [event({ startsAt: "2026-11-24T18:30", status: "going", debrief: debrief() })],
+        conversations: [
+          conversation({ id: "monday", date: "2026-11-23" }),
+          conversation({ id: "wednesday", date: "2026-11-25" }),
+          // Last week.
+          conversation({ id: "sunday", date: "2026-11-22" }),
+        ],
+      });
+
+      expect(networking(state, "2026-11-26T12:00:00Z").progress).toMatchObject({ done: 3, target: 3 });
+    });
   });
 
   describe("Events", () => {
@@ -793,6 +834,43 @@ describe("evaluate", () => {
     });
   });
 
+  describe("Contacts and Conversations", () => {
+    const now = new Date("2026-11-26T12:00:00Z");
+
+    it("lists Contacts by name, ignoring case", () => {
+      const state = jobHunt({
+        contacts: [contact({ id: "grace", name: "Grace Hopper" }), contact({ id: "ada", name: "ada Lovelace" })],
+      });
+
+      expect(evaluate(state, now).contacts.map((c) => c.id)).toEqual(["ada", "grace"]);
+    });
+
+    it("lists the Contacts met at each Event with it", () => {
+      const state = jobHunt({
+        events: [event({ id: "tampa-js" }), event({ id: "other", startsAt: "2026-11-25T18:30" })],
+        contacts: [contact({ id: "ada", eventId: "tampa-js" }), contact({ id: "by-hand", eventId: null })],
+      });
+
+      const events = evaluate(state, now).events;
+      expect(events.map((e) => [e.id, e.contactsMet.map((c) => c.id)])).toEqual([
+        ["tampa-js", ["ada"]],
+        ["other", []],
+      ]);
+    });
+
+    it("lists Conversations most recent first", () => {
+      const state = jobHunt({
+        conversations: [
+          conversation({ id: "older", date: "2026-11-10" }),
+          conversation({ id: "newest", date: "2026-11-25" }),
+          conversation({ id: "middle", date: "2026-11-18" }),
+        ],
+      });
+
+      expect(evaluate(state, now).conversations.map((c) => c.id)).toEqual(["newest", "middle", "older"]);
+    });
+  });
+
   describe("Event Debriefs", () => {
     function pendingDebriefs(state: JobHuntState, now: string) {
       return evaluate(state, new Date(now)).pendingDebriefs.map((e) => e.id);
@@ -850,10 +928,12 @@ describe("evaluate", () => {
       const achievements = evaluate(jobHunt(), new Date(now)).achievements;
       const trackOf = (id: string) => achievements.find((a) => a.id === id)?.track;
 
-      // 4 Milestone, 4 Networking, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
-      expect(achievements).toHaveLength(33);
+      // 4 Milestone, 7 Networking, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
+      expect(achievements).toHaveLength(36);
       expect(["mvpShipped", "firstRealUser", "rightOnTime", "comeback"].map(trackOf)).toEqual(Array(4).fill("project"));
-      expect(["showedUp", "regular5", "regular10", "regular25"].map(trackOf)).toEqual(Array(4).fill("networking"));
+      expect(["showedUp", "helloWorld", "inTheWild", "theyWroteBack", "regular5", "regular10", "regular25"].map(trackOf)).toEqual(
+        Array(7).fill("networking"),
+      );
       expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "blind75"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
       expect(["onFire", "unstoppable", "habitFormed", "insured"].map(trackOf)).toEqual(Array(4).fill(null));
     });
@@ -899,6 +979,26 @@ describe("evaluate", () => {
           expect(achievement(attended(needed - 1), now, id).earnedAt).toBeNull();
           expect(achievement(attended(needed), now, id)).toMatchObject({ name: `Regular (${needed})`, track: "networking", isNew: true });
         }
+      });
+    });
+
+    describe("Contacts and Conversations", () => {
+      it("earns Hello, World for the first Contact", () => {
+        expect(achievement(jobHunt(), now, "helloWorld")).toMatchObject({ name: "Hello, World", track: "networking", earnedAt: null });
+        expect(achievement(jobHunt({ contacts: [contact()] }), now, "helloWorld").isNew).toBe(true);
+      });
+
+      it("earns In The Wild for the first Conversation", () => {
+        expect(achievement(jobHunt(), now, "inTheWild")).toMatchObject({ name: "In The Wild", track: "networking", earnedAt: null });
+        expect(achievement(jobHunt({ conversations: [conversation()] }), now, "inTheWild").isNew).toBe(true);
+      });
+
+      it("earns They Wrote Back only once a Contact is marked reached out", () => {
+        const notYet = jobHunt({ contacts: [contact({ reachedOut: false })] });
+        expect(achievement(notYet, now, "theyWroteBack")).toMatchObject({ name: "They Wrote Back", track: "networking", earnedAt: null });
+
+        const reachedOut = jobHunt({ contacts: [contact({ id: "ada" }), contact({ id: "grace", reachedOut: true })] });
+        expect(achievement(reachedOut, now, "theyWroteBack").isNew).toBe(true);
       });
     });
 

@@ -5,6 +5,7 @@
 
 // `import type` brings in only the types: none of core's code ends up in the browser bundle from these lines.
 import type { CommitmentChange } from "../../core/commitments.ts";
+import type { ContactDetails } from "../../core/contacts.ts";
 import type { Evaluation } from "../../core/evaluate.ts";
 import type { EventDebrief, NewEvent } from "../../core/events.ts";
 import type { MilestoneKind } from "../../core/milestones.ts";
@@ -65,14 +66,45 @@ export function setGoing(eventId: string, going: boolean): Promise<Evaluation> {
   return requestEvaluation("PUT", `/api/events/${encodeURIComponent(eventId)}/going`, { going });
 }
 
-/**
- * The Event Debrief answers as the dashboard sends them. `Omit<…, "completedAt">` is the Debrief
- * without that field: the server records when it was filled in.
- */
-export type DebriefAnswers = Omit<EventDebrief, "completedAt">;
+/** A Contact's details as typed into a form: blank boxes are sent as "". */
+export type ContactInput = Record<keyof ContactDetails, string>;
+
+/** A row in the Event Debrief's people met: an existing Contact has an id, a new one doesn't. */
+export type PersonMet = Omit<ContactInput, "whereMet"> & { id?: string };
+
+/** The Event Debrief answers. `contacts` is the full list of people met, left out if they didn't go. */
+export type DebriefAnswers = Omit<EventDebrief, "completedAt"> & { contacts?: PersonMet[] };
 
 export function completeDebrief(eventId: string, answers: DebriefAnswers): Promise<Evaluation> {
   return requestEvaluation("PUT", `/api/events/${encodeURIComponent(eventId)}/debrief`, answers);
+}
+
+export function addContact(details: ContactInput): Promise<Evaluation> {
+  return requestEvaluation("POST", "/api/contacts", details);
+}
+
+export function editContact(contactId: string, details: ContactInput): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/contacts/${encodeURIComponent(contactId)}`, details);
+}
+
+/** Checks or unchecks whether a Contact has reached out to the job seeker. */
+export function setReachedOut(contactId: string, reachedOut: boolean): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/contacts/${encodeURIComponent(contactId)}/reached-out`, { reachedOut });
+}
+
+export function deleteContact(contactId: string): Promise<Evaluation> {
+  return requestEvaluation("DELETE", `/api/contacts/${encodeURIComponent(contactId)}`);
+}
+
+/** A Conversation to log: with an existing Contact, a new one, or someone named in `who`. */
+export type ConversationForm = { date: string; notes: string } & (
+  | { contactId: string }
+  | { newContact: ContactInput }
+  | { who: string }
+);
+
+export function logConversation(conversation: ConversationForm): Promise<Evaluation> {
+  return requestEvaluation("POST", "/api/conversations", conversation);
 }
 
 export function getSettings(): Promise<SettingsView> {
