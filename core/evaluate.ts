@@ -11,6 +11,8 @@ import {
 import { applicationStatus, type Application, type ApplicationStatus, type JobLead } from "./applications.ts";
 import { BLIND_75, isBlind75Problem, neetCodeUrl } from "./blind75.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
+import type { Contact } from "./contacts.ts";
+import type { Conversation } from "./conversations.ts";
 import { eventDate, googleCalendarUrl, isAttended, isDebriefPending, isPast, type Event } from "./events.ts";
 import { milestoneStatuses, type Milestone, type MilestoneStatus } from "./milestones.ts";
 import {
@@ -22,7 +24,7 @@ import {
   type Period,
   type PeriodKind,
 } from "./period.ts";
-import { COUNTED_TRACKS, TRACKS, type Track } from "./tracks.ts";
+import { TRACKS, type Track } from "./tracks.ts";
 
 /** A Blind 75 problem the job seeker checked off. */
 export interface SolvedProblem {
@@ -39,17 +41,27 @@ export interface Settings {
   onboardedAt: string | null;
 }
 
-/** Everything read from the job-hunt repo's data files. */
+/**
+ * The Push-days the GitHub adapter read from the linked project repo: the job seeker's local dates
+ * with at least one commit by them. When they couldn't be read, `problem` says why in the job seeker's words.
+ * Like `SettingResult`, check `ok` to know which shape you have.
+ */
+export type PushDays = { ok: true; dates: LocalDate[] } | { ok: false; problem: string };
+
+/** Everything read from the job-hunt repo's data files, plus the Push-days read from GitHub. */
 export interface JobHuntState {
   settings: Settings;
   commitments: Commitment[];
   solvedProblems: SolvedProblem[];
   milestones: Milestone[];
   events: Event[];
+  contacts: Contact[];
+  conversations: Conversation[];
   applications: Application[];
   jobLeads: JobLead[];
   /** The Achievements recorded as earned so far. */
   achievements: EarnedAchievement[];
+  pushDays: PushDays;
 }
 
 /** How far the job seeker is through their Commitment in the current Period. */
@@ -109,6 +121,8 @@ export interface ListedEvent extends Event {
   calendarUrl: string;
   /** Whether its date has passed in the job seeker's time zone. */
   isPast: boolean;
+  /** The Contacts met there, from its Event Debrief. */
+  contactsMet: Contact[];
 }
 
 /** An Application as the dashboard shows it, with its status worked out for today. */
@@ -133,6 +147,12 @@ export interface Evaluation {
   events: ListedEvent[];
   /** Going Events whose date has passed and whose Event Debrief isn't filled in. The dashboard blocks until there are none. */
   pendingDebriefs: ListedEvent[];
+  /** Why the Project Track's Push-days couldn't be read, such as no linked repo, or null if they were. */
+  pushDaysProblem: string | null;
+  /** Every Contact, by name. */
+  contacts: Contact[];
+  /** Every Conversation, most recent first. */
+  conversations: Conversation[];
   /** Every Application, most recently applied first. */
   applications: ListedApplication[];
   /** Job Leads not applied to yet, in the order they were added. */
@@ -160,9 +180,9 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       ? { target: upcoming.target, period: upcoming.period, startsOn: upcoming.startsOn }
       : null;
 
-    // A Track that doesn't count its actions yet shows its Commitment, but no progress or Streak:
-    // with nothing counted, every Period would look missed.
-    if (!COUNTED_TRACKS.includes(track)) {
+    // When the Project Track's Push-days couldn't be read from GitHub, it shows its Commitment but
+    // no progress or Streak: with nothing counted, every Period would look missed.
+    if (track === "project" && !state.pushDays.ok) {
       return { summary: { track, commitment: current, progress: null, streak: null, upcomingCommitment }, records: null };
     }
 
@@ -210,8 +230,19 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
   const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isBlind75Problem));
   const milestones = milestoneStatuses(state.milestones, today);
   const eventsAttended = state.events.filter(isAttended).length;
+  const pushDays = state.pushDays.ok ? state.pushDays.dates.length : 0;
   const achievements = achievementStatuses(
-    { solved, milestones, eventsAttended, applications: state.applications, ...streakRecords },
+    {
+      solved,
+      milestones,
+      eventsAttended,
+      pushDays,
+      contacts: state.contacts.length,
+      contactsReachedOut: state.contacts.filter((c) => c.reachedOut).length,
+      conversations: state.conversations.length,
+      applications: state.applications,
+      ...streakRecords,
+    },
     state.achievements,
     now,
   );
@@ -220,8 +251,16 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
   // "YYYY-MM-DDTHH:mm" strings sort in time order, like LocalDates do.
   const events = [...state.events]
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
-    .map((e) => ({ ...e, calendarUrl: googleCalendarUrl(e, timeZone), isPast: isPast(e, today) }));
+    .map((e) => ({
+      ...e,
+      calendarUrl: googleCalendarUrl(e, timeZone),
+      isPast: isPast(e, today),
+      contactsMet: state.contacts.filter((c) => c.eventId === e.id),
+    }));
   const pendingDebriefs = events.filter((e) => isDebriefPending(e, today));
+  // `sensitivity: "base"` compares letters without caring about case or accents.
+  const contacts = [...state.contacts].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  const conversations = [...state.conversations].sort((a, b) => b.date.localeCompare(a.date));
 
   // Copied before sorting, like the Events. LocalDates sort in date order; `b` before `a` puts the newest first.
   const applications = [...state.applications]
@@ -237,6 +276,9 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     achievements,
     events,
     pendingDebriefs,
+    pushDaysProblem: state.pushDays.ok ? null : state.pushDays.problem,
+    contacts,
+    conversations,
     applications,
     jobLeads: state.jobLeads,
   };
@@ -307,14 +349,14 @@ function actionDates(state: JobHuntState, track: Track, timeZone: string): Local
     case "interviewPrep":
       return state.solvedProblems.map((p) => localDate(new Date(p.solvedAt), timeZone));
     case "networking":
-      // An Event counts on the day it happened, once its Event Debrief says the job seeker went.
-      // `startsAt` is already a time in their zone, so no time-zone conversion is needed.
-      return state.events.filter(isAttended).map(eventDate);
+      // An Event counts on the day it happened, once its Event Debrief says the job seeker went,
+      // and a Conversation on the day it happened. Both are already dates in the job seeker's
+      // zone, so no time-zone conversion is needed.
+      return [...state.events.filter(isAttended).map(eventDate), ...state.conversations.map((c) => c.date)];
+    case "project":
+      return state.pushDays.ok ? state.pushDays.dates : [];
     case "application":
       // `appliedOn` is already a date in their zone. Every Application sent counts, whatever its status now.
       return state.applications.map((a) => a.appliedOn);
-    default:
-      // The other Tracks start counting in their own slices.
-      return [];
   }
 }

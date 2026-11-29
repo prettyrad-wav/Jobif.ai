@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Commitment } from "../../../core/commitments.ts";
+import { FIXED_PERIODS, type Commitment } from "../../../core/commitments.ts";
 import type { TrackSummary } from "../../../core/evaluate.ts";
 import type { PeriodKind } from "../../../core/period.ts";
 import { TRACK_ACTIONS, type Track } from "../../../core/tracks.ts";
@@ -25,7 +25,8 @@ export function CommitmentForm({
   // The latest saved Commitment: a change waiting for the next Period, otherwise the current one.
   const latest = upcoming ?? current;
   const [target, setTarget] = useState(String(latest?.target ?? 5));
-  const [period, setPeriod] = useState<PeriodKind>(latest?.period ?? "week");
+  // A Track with a fixed Period always saves that one, even if an older Commitment used another.
+  const [period, setPeriod] = useState<PeriodKind>(FIXED_PERIODS[track] ?? latest?.period ?? "week");
   const parsed = parseTarget(target);
   const unchanged = parsed === latest?.target && period === latest?.period;
 

@@ -1,7 +1,8 @@
 import type { Request, Response } from "express";
+import type { Contact } from "../../core/contacts.ts";
 import { canDebrief, goingError, parseDebrief, parseNewEvent, type Event } from "../../core/events.ts";
 import { localDate, type LocalDate } from "../../core/period.ts";
-import { addEvent, readJobHuntState, saveDebrief, setGoing } from "../../template/jobHuntRepo.ts";
+import { addEvent, applyDebriefContactChanges, readJobHuntState, saveDebrief, setGoing } from "../../template/jobHuntRepo.ts";
 import { nowOf, repoDirOf, sendEvaluation } from "./shared.ts";
 
 /** POST /api/events with `{ name, startsAt, location, url }`: adds an Event by hand. */
@@ -32,8 +33,9 @@ export async function putGoing(req: Request, res: Response): Promise<void> {
 }
 
 /**
- * PUT /api/events/:id/debrief with `{ attended, peopleTalkedTo, exchangedContactInfo, leadsOrOffers, notes }`:
- * fills in the Event Debrief, or edits it. Only a going Event whose date has passed can take one.
+ * PUT /api/events/:id/debrief with `{ attended, peopleTalkedTo, exchangedContactInfo, leadsOrOffers, notes, contacts }`:
+ * fills in the Event Debrief, or edits it. `contacts` is the full list of people met there.
+ * Only a going Event whose date has passed can take one.
  */
 export async function putDebrief(req: Request, res: Response): Promise<void> {
   const found = await findEvent(req, res);
@@ -42,11 +44,13 @@ export async function putDebrief(req: Request, res: Response): Promise<void> {
     res.status(409).json({ error: "An Event Debrief is for an Event you were going to, once it has happened." });
     return;
   }
-  const result = parseDebrief(req.body, nowOf(req));
+  const result = parseDebrief(req.body, found.event, found.eventContacts, nowOf(req));
   if (!result.ok) {
     res.status(400).json({ errors: result.errors });
     return;
   }
+  // Contacts first: a saved Debrief ends the dashboard block, so a failure here still leaves the form to retry.
+  if (result.contactChanges) await applyDebriefContactChanges(repoDirOf(req), found.event.id, result.contactChanges);
   await saveDebrief(repoDirOf(req), found.event.id, result.debrief);
   await sendEvaluation(req, res);
 }
@@ -56,13 +60,16 @@ export async function putDebrief(req: Request, res: Response): Promise<void> {
  * rules need. If there's no such Event, answers 404 and returns undefined, so the caller just stops.
  * `{ … } | undefined` means it returns one or the other.
  */
-async function findEvent(req: Request, res: Response): Promise<{ event: Event; today: LocalDate } | undefined> {
+async function findEvent(
+  req: Request,
+  res: Response,
+): Promise<{ event: Event; today: LocalDate; eventContacts: Contact[] } | undefined> {
   const now = nowOf(req);
-  const { events, settings } = await readJobHuntState(repoDirOf(req), now);
+  const { events, contacts, settings } = await readJobHuntState(repoDirOf(req), now);
   const event = events.find((e) => e.id === String(req.params.id));
   if (!event) {
     res.status(404).json({ error: "There's no such Event. It may have been removed." });
     return undefined;
   }
-  return { event, today: localDate(now, settings.timeZone) };
+  return { event, today: localDate(now, settings.timeZone), eventContacts: contacts.filter((c) => c.eventId === event.id) };
 }

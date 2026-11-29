@@ -15,7 +15,8 @@ export function EventsSection({
   // Core decides which Events are past, in the job seeker's saved time zone, so this list always
   // agrees with when an Event Debrief comes due. Past ones show most recent first.
   const upcoming = events.filter((e) => !e.isPast);
-  const past = events.filter((e) => e.isPast).reverse();
+  // Events the Debrief says they skipped are left out: there's nothing more to do with them.
+  const past = events.filter((e) => e.isPast && e.debrief?.attended !== false).reverse();
 
   const list = (shown: ListedEvent[]) => (
     <ul className="events">

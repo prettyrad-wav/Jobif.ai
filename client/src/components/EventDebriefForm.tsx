@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from "react";
 import type { Evaluation, ListedEvent } from "../../../core/evaluate.ts";
-import { completeDebrief, errorMessages } from "../api.ts";
+import { completeDebrief, errorMessages, type PersonMet } from "../api.ts";
+import { toContactInput } from "../contactInput.ts";
 import { formatEventTime } from "../formatEventTime.ts";
 import { FormErrors } from "./FormErrors.tsx";
+import { PeopleMetFields } from "./PeopleMetFields.tsx";
 
 /**
  * The Event Debrief for one Event the job seeker was going to. A pending one blocks the dashboard
- * until they say whether they went; the other answers are optional and can be edited later, which
- * opens this same form filled in with what they saved.
+ * until they say whether they went, which can't change afterwards. The other answers, and the
+ * people met, can be edited later in this same form.
  * @param waiting how many Event Debriefs are pending, this one included (0 when editing)
  * @param onCancel closes the form when editing. A pending Debrief has no cancel: it must be filled in.
  */
@@ -29,6 +31,12 @@ export function EventDebriefForm({
   const [exchangedContactInfo, setExchangedContactInfo] = useState(saved?.exchangedContactInfo ?? false);
   const [leadsOrOffers, setLeadsOrOffers] = useState(saved?.leadsOrOffers ?? false);
   const [notes, setNotes] = useState(saved?.notes ?? "");
+  const [people, setPeople] = useState<PersonMet[]>(() =>
+    event.contactsMet.map((contact) => {
+      const { whereMet, ...input } = toContactInput(contact);
+      return { id: contact.id, ...input };
+    }),
+  );
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -47,6 +55,7 @@ export function EventDebriefForm({
           exchangedContactInfo,
           leadsOrOffers,
           notes,
+          contacts: attended ? people : undefined,
         }),
       );
       onCancel?.();
@@ -64,17 +73,19 @@ export function EventDebriefForm({
         {waiting > 1 && <span className="hint"> · {waiting - 1} more after this one</span>}
       </p>
 
-      <fieldset>
-        <legend>Did you go?</legend>
-        <label>
-          <input type="radio" name={`attended-${event.id}`} checked={attended === true} onChange={() => setAttended(true)} />{" "}
-          Yes, I went
-        </label>
-        <label>
-          <input type="radio" name={`attended-${event.id}`} checked={attended === false} onChange={() => setAttended(false)} />{" "}
-          No, I didn't make it
-        </label>
-      </fieldset>
+      {!saved && (
+        <fieldset>
+          <legend>Did you go?</legend>
+          <label>
+            <input type="radio" name={`attended-${event.id}`} checked={attended === true} onChange={() => setAttended(true)} />{" "}
+            Yes, I went
+          </label>
+          <label>
+            <input type="radio" name={`attended-${event.id}`} checked={attended === false} onChange={() => setAttended(false)} />{" "}
+            No, I didn't make it
+          </label>
+        </fieldset>
+      )}
 
       {attended && (
         <>
@@ -87,6 +98,7 @@ export function EventDebriefForm({
             <input type="checkbox" checked={exchangedContactInfo} onChange={(e) => setExchangedContactInfo(e.target.checked)} />{" "}
             I exchanged contact info with someone
           </label>
+          <PeopleMetFields people={people} onChange={setPeople} />
           <label>
             <input type="checkbox" checked={leadsOrOffers} onChange={(e) => setLeadsOrOffers(e.target.checked)} /> I got a job
             lead or an offer out of it

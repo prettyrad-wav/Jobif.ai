@@ -156,10 +156,10 @@ main {
   width: 4em;
 }
 
-.not-counted {
+.track-problem {
   margin: 12px 0 0;
   font-size: 0.85rem;
-  color: #777;
+  color: #a5521b;
 }
 
 /* Settings reuses onboarding's form look. */
@@ -492,6 +492,7 @@ button.primary:disabled {
 }
 
 .events-section,
+.contacts-section,
 .jobs-section,
 .debrief {
   background: white;
@@ -502,6 +503,7 @@ button.primary:disabled {
 }
 
 .events-section h2,
+.contacts-section h2,
 .jobs-section h2,
 .debrief h2 {
   margin: 0 0 8px;
@@ -549,6 +551,7 @@ button.primary:disabled {
 }
 
 .add-event,
+.contact-form,
 .job-form,
 .debrief {
   display: flex;
@@ -558,18 +561,29 @@ button.primary:disabled {
 }
 
 .add-event,
-.job-form {
+.job-form,
+.contact-form {
   margin-top: 16px;
 }
 
+.event .contact-form {
+  margin-top: 0;
+  width: 100%;
+}
+
 .add-event h3,
-.job-form h3 {
+.job-form h3,
+.contact-form h3 {
   margin: 0;
   font-size: 1rem;
 }
 
 .add-event input[type="text"],
 .add-event input[type="url"],
+.contact-form input[type="text"],
+.contact-form input[type="email"],
+.contact-form input[type="url"],
+.contact-form textarea,
 .job-form input[type="text"],
 .job-form input[type="url"],
 .debrief textarea {
@@ -613,6 +627,47 @@ button.primary:disabled {
 .event .debrief {
   margin-top: 0;
   width: 100%;
+}
+
+.contact-form label:has(textarea) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.contact-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  width: 100%;
+}
+
+.contact-fields input[type="text"],
+.contact-fields input[type="email"],
+.contact-fields input[type="url"],
+.contact-fields input[type="tel"],
+.contact-fields textarea {
+  width: min(22em, 100%);
+}
+
+.contact-fields label:has(textarea) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.person-met {
+  border-left: 3px solid #e5e5e5;
+  padding-left: 12px;
+  margin-bottom: 12px;
+}
+
+.contact-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .job.noResponse .job-details strong,

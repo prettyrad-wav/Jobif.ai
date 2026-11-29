@@ -18,8 +18,8 @@ Each Achievement is its own trophy, with no levels. "Source" says whether the tr
 |---|---|---|
 | Showed Up | First Event attended (confirmed in an Event Debrief) | self-reported |
 | Hello, World | First Contact recorded | self-reported |
-| Coffee Chat | First Conversation logged | self-reported |
-| They Wrote Back | First Contact marked "reached out" | self-reported |
+| In The Wild | First Conversation logged (one-on-one, outside an Event) | self-reported |
+| They Wrote Back | First Contact marked as having reached out to you | self-reported |
 | Regular (5) | 5 Events attended | self-reported |
 | Regular (10) | 10 Events attended | self-reported |
 | Regular (25) | 25 Events attended | self-reported |

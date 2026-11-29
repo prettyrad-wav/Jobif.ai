@@ -1,5 +1,5 @@
 // Achievements: permanent awards, each one separate, with no levels. The full list and
-// triggers are in docs/achievements.md. So far this has the Milestone, Networking, Application,
+// triggers are in docs/achievements.md. So far this has the Project, Networking, Application,
 // Interview Prep and Streak ones.
 
 import type { Application } from "./applications.ts";
@@ -55,6 +55,14 @@ export interface AchievementFacts extends StreakRecords {
   milestones: readonly MilestoneStatus[];
   /** How many Events an Event Debrief confirmed the job seeker went to. */
   eventsAttended: number;
+  /** How many Push-days the linked project repo has. */
+  pushDays: number;
+  /** How many Contacts are recorded. */
+  contacts: number;
+  /** How many of those Contacts are marked as having reached out to the job seeker. */
+  contactsReachedOut: number;
+  /** How many Conversations are logged. */
+  conversations: number;
   applications: readonly Application[];
 }
 
@@ -71,6 +79,13 @@ type Achievement = AchievementDefinition & { isEarned: (facts: AchievementFacts)
 
 /** Every Achievement, in the order the dashboard shows them. */
 const ACHIEVEMENTS: readonly Achievement[] = [
+  {
+    id: "firstPush",
+    name: "First Push",
+    description: "Push a commit to your project repo.",
+    track: "project",
+    isEarned: (facts) => facts.pushDays >= 1,
+  },
   {
     id: "mvpShipped",
     name: "MVP Shipped",
@@ -107,6 +122,27 @@ const ACHIEVEMENTS: readonly Achievement[] = [
     description: "Go to your first Event, and say so in its Event Debrief.",
     track: "networking",
     isEarned: (facts) => facts.eventsAttended >= 1,
+  },
+  {
+    id: "helloWorld",
+    name: "Hello, World",
+    description: "Record your first Contact.",
+    track: "networking",
+    isEarned: (facts) => facts.contacts >= 1,
+  },
+  {
+    id: "inTheWild",
+    name: "In The Wild",
+    description: "Log your first Conversation outside an Event.",
+    track: "networking",
+    isEarned: (facts) => facts.conversations >= 1,
+  },
+  {
+    id: "theyWroteBack",
+    name: "They Wrote Back",
+    description: "Hear back from a Contact: mark one as having reached out to you.",
+    track: "networking",
+    isEarned: (facts) => facts.contactsReachedOut >= 1,
   },
   regularAchievement(5),
   regularAchievement(10),

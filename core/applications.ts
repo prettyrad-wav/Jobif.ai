@@ -1,7 +1,7 @@
 // Applications: jobs the job seeker has applied to, and the Job Leads they haven't applied to yet.
 // Pure, like the rest of core: no files, no network.
 
-import { isWebLink, optionalText } from "./events.ts";
+import { isWebLink, optionalText } from "./formFields.ts";
 import { addDays, type LocalDate } from "./period.ts";
 
 /**

@@ -71,7 +71,7 @@ _Avoid_: Survey, follow-up form
 
 **Contact**:
 A person the job seeker met while networking, with how to reach them and where they met.
-_Avoid_: Connection, lead
+_Avoid_: Lead
 
 **Conversation**:
 A one-on-one networking chat outside an Event, such as a coffee chat or a short call. It counts toward the Networking Commitment like an attended Event.
