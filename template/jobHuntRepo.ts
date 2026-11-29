@@ -7,8 +7,10 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 import type { EarnedAchievement } from "../core/achievements.ts";
 import { withCommitmentChange, type CommitmentChange } from "../core/commitments.ts";
+import type { Contact, ContactDetails } from "../core/contacts.ts";
+import type { Conversation, NewConversation } from "../core/conversations.ts";
 import type { JobHuntState, SolvedProblem } from "../core/evaluate.ts";
-import type { Event, EventDebrief, NewEvent } from "../core/events.ts";
+import type { DebriefContactChanges, Event, EventDebrief, NewEvent } from "../core/events.ts";
 import type { Milestone, MilestoneKind, Reschedule } from "../core/milestones.ts";
 import type { Location, Onboarding, RepoRef } from "../core/onboarding.ts";
 import type { SavedSettings } from "../core/settings.ts";
@@ -121,6 +123,8 @@ export async function readJobHuntState(dir: string, now: Date): Promise<Omit<Job
     solvedProblems: files["interview-prep.json"].solvedProblems,
     milestones: files["milestones.json"].milestones,
     events: files["events.json"].events,
+    contacts: files["contacts.json"].contacts,
+    conversations: files["conversations.json"].conversations,
     achievements: files["achievements.json"].achievements,
   };
 }
@@ -292,6 +296,72 @@ async function updateEvent(dir: string, id: string, change: (event: Event) => Ev
     ...file,
     events: file.events.map((e: Event) => (e.id === id ? change(e) : e)),
   }));
+}
+
+/** Adds Contacts, who haven't reached out yet, and returns them. `eventId` is the Event they were met at, if any. */
+export async function addContacts(dir: string, details: ContactDetails[], eventId: string | null): Promise<Contact[]> {
+  const added: Contact[] = details.map((d) => ({ id: randomUUID(), ...d, eventId, reachedOut: false }));
+  await updateDataFile(dir, "contacts.json", (file) => ({ ...file, contacts: [...file.contacts, ...added] }));
+  return added;
+}
+
+/** Applies an Event Debrief's changes to the Contacts met at the Event with `eventId`. */
+export async function applyDebriefContactChanges(dir: string, eventId: string, changes: DebriefContactChanges): Promise<void> {
+  const edits = new Map(changes.edited.map((e) => [e.id, e.details]));
+  const added: Contact[] = changes.added.map((d) => ({ id: randomUUID(), ...d, eventId, reachedOut: false }));
+  await updateDataFile(dir, "contacts.json", (file) => ({
+    ...file,
+    contacts: [
+      ...file.contacts
+        .filter((c: Contact) => !changes.removedIds.includes(c.id))
+        .map((c: Contact) => (edits.has(c.id) ? { ...c, ...edits.get(c.id) } : c)),
+      ...added,
+    ],
+  }));
+  await unlinkConversations(dir, changes.removedIds);
+}
+
+/** Deletes the Contact with `id`. Conversations with them keep their name but lose the link. */
+export async function deleteContact(dir: string, id: string): Promise<void> {
+  await updateDataFile(dir, "contacts.json", (file) => ({
+    ...file,
+    contacts: file.contacts.filter((c: Contact) => c.id !== id),
+  }));
+  await unlinkConversations(dir, [id]);
+}
+
+async function unlinkConversations(dir: string, contactIds: string[]): Promise<void> {
+  if (contactIds.length === 0) return;
+  await updateDataFile(dir, "conversations.json", (file) => ({
+    ...file,
+    conversations: file.conversations.map((c: Conversation) =>
+      c.contactId !== null && contactIds.includes(c.contactId) ? { ...c, contactId: null } : c,
+    ),
+  }));
+}
+
+/** Replaces the details of the Contact with `id`, keeping where they met and whether they've reached out. */
+export async function editContact(dir: string, id: string, details: ContactDetails): Promise<void> {
+  await updateContact(dir, id, (contact) => ({ ...contact, ...details }));
+}
+
+/** Saves whether the Contact with `id` has reached out to the job seeker. */
+export async function setReachedOut(dir: string, id: string, reachedOut: boolean): Promise<void> {
+  await updateContact(dir, id, (contact) => ({ ...contact, reachedOut }));
+}
+
+/** Changes the Contact with `id` in contacts.json, leaving the others as they are. */
+async function updateContact(dir: string, id: string, change: (contact: Contact) => Contact): Promise<void> {
+  await updateDataFile(dir, "contacts.json", (file) => ({
+    ...file,
+    contacts: file.contacts.map((c: Contact) => (c.id === id ? change(c) : c)),
+  }));
+}
+
+/** Logs a Conversation. */
+export async function addConversation(dir: string, newConversation: NewConversation): Promise<void> {
+  const conversation: Conversation = { id: randomUUID(), ...newConversation };
+  await updateDataFile(dir, "conversations.json", (file) => ({ ...file, conversations: [...file.conversations, conversation] }));
 }
 
 /** Checks off a Blind 75 problem. Checking it off again keeps the original date. */

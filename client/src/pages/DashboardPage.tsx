@@ -1,7 +1,19 @@
 import type { CommitmentChange } from "../../../core/commitments.ts";
+import type { Contact } from "../../../core/contacts.ts";
 import type { ChecklistProblem, ListedEvent } from "../../../core/evaluate.ts";
-import { changeCommitment, checkOffProblem, hitMilestone, rescheduleMilestone, setGoing, uncheckProblem } from "../api.ts";
+import {
+  changeCommitment,
+  checkOffProblem,
+  deleteContact,
+  hitMilestone,
+  rescheduleMilestone,
+  setGoing,
+  setReachedOut,
+  uncheckProblem,
+} from "../api.ts";
 import { Blind75Checklist } from "../components/Blind75Checklist.tsx";
+import { ContactsSection } from "../components/ContactsSection.tsx";
+import { ConversationsSection } from "../components/ConversationsSection.tsx";
 import { EventDebriefForm } from "../components/EventDebriefForm.tsx";
 import { EventsSection } from "../components/EventsSection.tsx";
 import { MilestoneList } from "../components/MilestoneList.tsx";
@@ -10,7 +22,7 @@ import { TrophyShelf } from "../components/TrophyShelf.tsx";
 import { useJobHunt } from "../hooks/useJobHunt.ts";
 
 /**
- * The Milestones, the Track cards, Events, the trophy shelf and the Blind 75 checklist, or a pending
+ * The Milestones, the Track cards, Events, Contacts, Conversations, the trophy shelf and the Blind 75 checklist, or a pending
  * Event Debrief, which blocks everything else until it's filled in. `update` runs a request and
  * redraws from the answer; `show` redraws from an answer a form already got.
  */
@@ -27,6 +39,14 @@ export function DashboardPage() {
 
   function changeGoing(event: ListedEvent, going: boolean) {
     void update(() => setGoing(event.id, going));
+  }
+
+  function changeReachedOut(contact: Contact, reachedOut: boolean) {
+    void update(() => setReachedOut(contact.id, reachedOut));
+  }
+
+  function removeContact(contact: Contact) {
+    void update(() => deleteContact(contact.id));
   }
 
   const [pending] = evaluation.pendingDebriefs;
@@ -61,6 +81,18 @@ export function DashboardPage() {
         ))}
       </section>
       <EventsSection events={evaluation.events} onChangeGoing={changeGoing} onSaved={show} />
+      <ConversationsSection
+        conversations={evaluation.conversations}
+        contacts={evaluation.contacts}
+        today={evaluation.today}
+        onSaved={show}
+      />
+      <ContactsSection
+        contacts={evaluation.contacts}
+        onChangeReachedOut={changeReachedOut}
+        onDelete={removeContact}
+        onSaved={show}
+      />
       <TrophyShelf achievements={evaluation.achievements} />
       <Blind75Checklist categories={evaluation.blind75.categories} onToggle={toggleProblem} />
     </>
