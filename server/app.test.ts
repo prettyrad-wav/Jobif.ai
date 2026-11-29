@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PushDaysError, type PushDaysReader, type PushDaysRequest } from "../github/pushDays.ts";
 import { createJobHuntRepo } from "../template/jobHuntRepo.ts";
 import { createApp } from "./app.ts";
 
@@ -14,6 +15,9 @@ describe("server", () => {
   let server: Server;
   let baseUrl: string;
   let now: Date;
+  // A stand-in for the GitHub adapter, so no test calls GitHub. Tests swap in what GitHub should answer.
+  let readPushDays: PushDaysReader;
+  let pushDaysRequests: PushDaysRequest[];
 
   beforeEach(async () => {
     tempDir = await mkdtemp(join(tmpdir(), "jobif-"));
@@ -21,7 +25,15 @@ describe("server", () => {
     await createJobHuntRepo(repoDir);
     // Wednesday 25 November 2026 in UTC. Tests that need a fixed date set the repo's time zone to UTC.
     now = new Date("2026-11-25T12:00:00Z");
-    server = createApp(repoDir, { now: () => now }).listen(0);
+    readPushDays = async () => [];
+    pushDaysRequests = [];
+    server = createApp(repoDir, {
+      now: () => now,
+      readPushDays: (request) => {
+        pushDaysRequests.push(request);
+        return readPushDays(request);
+      },
+    }).listen(0);
     await new Promise((resolve) => server.once("listening", resolve));
     baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
   });
@@ -248,6 +260,18 @@ describe("server", () => {
       expect(response.status).toBe(400);
     }
     expect((await readDataFile("commitments.json")).commitments).toEqual([]);
+  });
+
+  it("rejects a monthly Project Commitment, since Push-days are counted per week", async () => {
+    const response = await send("PUT", "/api/commitments/project", { target: 12, period: "month" });
+
+    expect(response.status).toBe(400);
+    expect((await readDataFile("commitments.json")).commitments).toEqual([]);
+  });
+
+  it("rejects a Project Commitment of more Push-days than a week has", async () => {
+    expect((await send("PUT", "/api/commitments/project", { target: 8 })).status).toBe(400);
+    expect((await send("PUT", "/api/commitments/project", { target: 7 })).status).toBe(200);
   });
 
   it("rejects a Commitment for an unknown Track", async () => {
@@ -929,6 +953,52 @@ describe("server", () => {
       const evaluation = await response.json();
       expect(evaluation.onboarded).toBe(true);
       expect(evaluation.tracks.map((t: { commitment: unknown }) => t.commitment)).toEqual(commitments);
+    });
+
+    describe("the Project Track's Push-days", () => {
+      function projectTrack(evaluation: { tracks: { track: string }[] }) {
+        return evaluation.tracks.find((t) => t.track === "project");
+      }
+
+      it("reads them from the linked repo with the token, from the start of the Project Commitment", async () => {
+        readPushDays = async () => ["2026-11-23", "2026-11-25"];
+
+        const response = await send("POST", "/api/onboarding", form);
+
+        expect(pushDaysRequests.at(-1)).toEqual({
+          repo: { owner: "prettyrad-wav", name: "fair-schedule" },
+          token: "github_pat_abc123",
+          timeZone: "UTC",
+          since: "2026-11-23",
+        });
+        const evaluation = await response.json();
+        expect(projectTrack(evaluation)).toMatchObject({ progress: { done: 2, target: 4 } });
+        expect(evaluation.pushDaysProblem).toBeNull();
+        expect((await readDataFile("achievements.json")).achievements).toEqual([
+          { id: "firstPush", earnedAt: "2026-11-25T12:00:00.000Z" },
+        ]);
+      });
+
+      it("asks for a project repo when none is linked, without calling GitHub", async () => {
+        const evaluation = await (await send("POST", "/api/onboarding", { ...form, projectRepo: null })).json();
+
+        expect(pushDaysRequests).toEqual([]);
+        expect(evaluation.pushDaysProblem).toBe("Link your project repo in Settings to count your Push-days.");
+        expect(projectTrack(evaluation)).toMatchObject({ progress: null, streak: null });
+      });
+
+      it("shows GitHub's problem instead of failing the dashboard", async () => {
+        readPushDays = async () => {
+          throw new PushDaysError("GitHub didn't accept your token. It may have expired: replace it in Settings.");
+        };
+
+        const response = await send("POST", "/api/onboarding", form);
+
+        expect(response.status).toBe(200);
+        const evaluation = await response.json();
+        expect(evaluation.pushDaysProblem).toBe("GitHub didn't accept your token. It may have expired: replace it in Settings.");
+        expect(projectTrack(evaluation)).toMatchObject({ progress: null, streak: null });
+      });
     });
 
     it("works without a project, a token or a Pivot Checkpoint", async () => {

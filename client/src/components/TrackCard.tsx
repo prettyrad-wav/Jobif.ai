@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import type { CommitmentChange } from "../../../core/commitments.ts";
 import type { TrackSummary } from "../../../core/evaluate.ts";
 // A plain `import` (not `import type`) because these are values, but they're only small lookups.
@@ -8,12 +9,15 @@ import { StreakFlame } from "./StreakFlame.tsx";
 
 // `{ summary: TrackSummary; ... }` describes the props this component takes.
 // `(change: CommitmentChange) => void` is the type of a function that takes a Commitment change
-// and returns nothing.
+// and returns nothing. `problem?:` means the prop can be left out.
 export function TrackCard({
   summary,
+  problem,
   onSaveCommitment,
 }: {
   summary: TrackSummary;
+  /** Why this Track's actions couldn't be counted, such as the Project Track with no repo linked. */
+  problem?: string | null;
   onSaveCommitment: (change: CommitmentChange) => void;
 }) {
   const { track, commitment, progress, streak, upcomingCommitment } = summary;
@@ -25,6 +29,11 @@ export function TrackCard({
         {streak && <StreakFlame streak={streak} />}
       </header>
       {progress && <ProgressBar progress={progress} />}
+      {commitment && problem && (
+        <p className="track-problem">
+          {problem} <Link to="/settings">Open Settings</Link>
+        </p>
+      )}
       {commitment && !COUNTED_TRACKS.includes(track) && (
         <p className="not-counted">Progress tracking for this Track is coming soon.</p>
       )}

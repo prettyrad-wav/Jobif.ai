@@ -156,6 +156,12 @@ main {
   width: 4em;
 }
 
+.track-problem {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  color: #a5521b;
+}
+
 .not-counted {
   margin: 12px 0 0;
   font-size: 0.85rem;

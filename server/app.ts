@@ -6,6 +6,7 @@
 
 import { join } from "node:path";
 import express from "express";
+import { createGitHubPushDaysReader, type PushDaysReader } from "../github/pushDays.ts";
 import { commitmentsRouter } from "./routes/commitments.ts";
 import { contactsRouter } from "./routes/contacts.ts";
 import { conversationsRouter } from "./routes/conversations.ts";
@@ -21,20 +22,26 @@ export interface AppOptions {
   clientDir?: string;
   /** The clock. Tests pass a fixed one; the real server uses the current time. */
   now?: () => Date;
+  /** Reads the Project Track's Push-days. Tests pass a fake; the real server reads them from GitHub. */
+  readPushDays?: PushDaysReader;
 }
 
 /**
  * @param repoDir the job-hunt repo to read and write
- * The second parameter is unpacked into `clientDir` and `now` right in the signature. `now = …`
+ * The second parameter is unpacked into its options right in the signature. `now = …`
  * gives a default when it's left out, and `= {}` lets callers skip the options entirely.
  */
-export function createApp(repoDir: string, { clientDir, now = () => new Date() }: AppOptions = {}): express.Express {
+export function createApp(
+  repoDir: string,
+  { clientDir, now = () => new Date(), readPushDays = createGitHubPushDaysReader() }: AppOptions = {},
+): express.Express {
   const app = express();
   app.use(express.json());
 
   // `app.locals` is Express's place for app-wide values. Controllers read the repo folder from here.
   app.locals.repoDir = repoDir;
   app.locals.now = now;
+  app.locals.readPushDays = readPushDays;
 
   app.use("/api/evaluation", evaluationRouter);
   app.use("/api/commitments", commitmentsRouter);

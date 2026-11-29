@@ -37,7 +37,7 @@ const DATA_FILES: Record<string, object> = {
   "achievements.json": { achievements: [] },
 };
 
-/** Git-ignored file that holds the GitHub token. Onboarding and Settings write it; the Project Track (Slice 5) reads it. */
+/** Git-ignored file that holds the GitHub token. Onboarding and Settings write it; the server reads it to count Push-days. */
 const TOKEN_ENV_FILE = ".env";
 const TOKEN_ENV_PREFIX = "GITHUB_TOKEN=";
 
@@ -103,9 +103,10 @@ export function isJobHuntRepo(dir: string): boolean {
 
 /**
  * Reads every data file in the job-hunt repo at `dir`, first upgrading any saved by an older
- * jobif. `now` is when this happens, which some upgrades need.
+ * jobif. `now` is when this happens, which some upgrades need. Push-days aren't in the repo:
+ * they come from GitHub, so the result is a JobHuntState without them (`Omit` leaves a field out).
  */
-export async function readJobHuntState(dir: string, now: Date): Promise<JobHuntState> {
+export async function readJobHuntState(dir: string, now: Date): Promise<Omit<JobHuntState, "pushDays">> {
   await upgradeDataFiles(dir, now);
   // `any` switches type checking off for a value. JSON from disk has no type until we check
   // its schemaVersion, and each function in this file knows the shape of the files it touches.
