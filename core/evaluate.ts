@@ -8,6 +8,7 @@ import {
   type EarnedAchievement,
   type StreakRecords,
 } from "./achievements.ts";
+import { applicationStatus, type Application, type ApplicationStatus, type JobLead } from "./applications.ts";
 import { BLIND_75, isBlind75Problem, neetCodeUrl } from "./blind75.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
 import type { Contact } from "./contacts.ts";
@@ -23,7 +24,7 @@ import {
   type Period,
   type PeriodKind,
 } from "./period.ts";
-import { COUNTED_TRACKS, TRACKS, type Track } from "./tracks.ts";
+import { TRACKS, type Track } from "./tracks.ts";
 
 /** A Blind 75 problem the job seeker checked off. */
 export interface SolvedProblem {
@@ -56,6 +57,8 @@ export interface JobHuntState {
   events: Event[];
   contacts: Contact[];
   conversations: Conversation[];
+  applications: Application[];
+  jobLeads: JobLead[];
   /** The Achievements recorded as earned so far. */
   achievements: EarnedAchievement[];
   pushDays: PushDays;
@@ -122,6 +125,11 @@ export interface ListedEvent extends Event {
   contactsMet: Contact[];
 }
 
+/** An Application as the dashboard shows it, with its status worked out for today. */
+export interface ListedApplication extends Omit<Application, "status"> {
+  status: ApplicationStatus;
+}
+
 export interface Evaluation {
   /** False until the job seeker finishes onboarding, which the dashboard shows first. */
   onboarded: boolean;
@@ -145,6 +153,10 @@ export interface Evaluation {
   contacts: Contact[];
   /** Every Conversation, most recent first. */
   conversations: Conversation[];
+  /** Every Application, most recently applied first. */
+  applications: ListedApplication[];
+  /** Job Leads not applied to yet, in the order they were added. */
+  jobLeads: JobLead[];
 }
 
 export function evaluate(state: JobHuntState, now: Date): Evaluation {
@@ -168,11 +180,9 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       ? { target: upcoming.target, period: upcoming.period, startsOn: upcoming.startsOn }
       : null;
 
-    // A Track that doesn't count its actions yet shows its Commitment, but no progress or Streak:
-    // with nothing counted, every Period would look missed. The same goes for the Project Track
-    // when its Push-days couldn't be read from GitHub.
-    const cantCount = !COUNTED_TRACKS.includes(track) || (track === "project" && !state.pushDays.ok);
-    if (cantCount) {
+    // When the Project Track's Push-days couldn't be read from GitHub, it shows its Commitment but
+    // no progress or Streak: with nothing counted, every Period would look missed.
+    if (track === "project" && !state.pushDays.ok) {
       return { summary: { track, commitment: current, progress: null, streak: null, upcomingCommitment }, records: null };
     }
 
@@ -230,6 +240,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       contacts: state.contacts.length,
       contactsReachedOut: state.contacts.filter((c) => c.reachedOut).length,
       conversations: state.conversations.length,
+      applications: state.applications,
       ...streakRecords,
     },
     state.achievements,
@@ -251,6 +262,11 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
   const contacts = [...state.contacts].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const conversations = [...state.conversations].sort((a, b) => b.date.localeCompare(a.date));
 
+  // Copied before sorting, like the Events. LocalDates sort in date order; `b` before `a` puts the newest first.
+  const applications = [...state.applications]
+    .sort((a, b) => b.appliedOn.localeCompare(a.appliedOn))
+    .map((a) => ({ ...a, status: applicationStatus(a, today) }));
+
   return {
     onboarded: state.settings.onboardedAt !== null,
     today,
@@ -263,6 +279,8 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     pushDaysProblem: state.pushDays.ok ? null : state.pushDays.problem,
     contacts,
     conversations,
+    applications,
+    jobLeads: state.jobLeads,
   };
 }
 
@@ -337,8 +355,8 @@ function actionDates(state: JobHuntState, track: Track, timeZone: string): Local
       return [...state.events.filter(isAttended).map(eventDate), ...state.conversations.map((c) => c.date)];
     case "project":
       return state.pushDays.ok ? state.pushDays.dates : [];
-    default:
-      // The other Tracks start counting in their own slices.
-      return [];
+    case "application":
+      // `appliedOn` is already a date in their zone. Every Application sent counts, whatever its status now.
+      return state.applications.map((a) => a.appliedOn);
   }
 }

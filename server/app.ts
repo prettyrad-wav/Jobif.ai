@@ -7,12 +7,14 @@
 import { join } from "node:path";
 import express from "express";
 import { createGitHubPushDaysReader, type PushDaysReader } from "../github/pushDays.ts";
+import { applicationsRouter } from "./routes/applications.ts";
 import { commitmentsRouter } from "./routes/commitments.ts";
 import { contactsRouter } from "./routes/contacts.ts";
 import { conversationsRouter } from "./routes/conversations.ts";
 import { evaluationRouter } from "./routes/evaluation.ts";
 import { eventsRouter } from "./routes/events.ts";
 import { interviewPrepRouter } from "./routes/interviewPrep.ts";
+import { jobLeadsRouter } from "./routes/jobLeads.ts";
 import { milestonesRouter } from "./routes/milestones.ts";
 import { onboardingRouter } from "./routes/onboarding.ts";
 import { settingsRouter } from "./routes/settings.ts";
@@ -46,6 +48,8 @@ export function createApp(
   app.use("/api/evaluation", evaluationRouter);
   app.use("/api/commitments", commitmentsRouter);
   app.use("/api/events", eventsRouter);
+  app.use("/api/applications", applicationsRouter);
+  app.use("/api/job-leads", jobLeadsRouter);
   app.use("/api/contacts", contactsRouter);
   app.use("/api/conversations", conversationsRouter);
   app.use("/api/interview-prep", interviewPrepRouter);

@@ -84,9 +84,9 @@ Each slice is one GitHub issue under the spec, #1. The issue holds the full acce
 
 ## Slice 9: Application Track, Applications and Job Leads (#11)
 
-- Log Applications with status Applied, Interviewing, Offer or Rejected. Log Correspondence on each one.
-- An Application with no Correspondence for 30 days becomes No Response automatically, and you can override it.
 - Job Leads can be added by hand and turned into an Application in one click.
+- Applications have status Applied, Interviewing, Offer or Rejected.
+- An Application whose status hasn't changed for 30 days shows No Response automatically. Setting its status again starts the 30 days over.
 
 **Done when:** your real applications are logged, and Callback and Thick Skin can unlock.
 

@@ -4,6 +4,7 @@
 // Settings endpoints answer with the saved settings instead, since they don't change the game.
 
 // `import type` brings in only the types: none of core's code ends up in the browser bundle from these lines.
+import type { NewJobLead, SetStatus } from "../../core/applications.ts";
 import type { CommitmentChange } from "../../core/commitments.ts";
 import type { ContactDetails } from "../../core/contacts.ts";
 import type { Evaluation } from "../../core/evaluate.ts";
@@ -105,6 +106,26 @@ export type ConversationForm = { date: string; notes: string } & (
 
 export function logConversation(conversation: ConversationForm): Promise<Evaluation> {
   return requestEvaluation("POST", "/api/conversations", conversation);
+}
+
+/** Sets an Application's status, which restarts its 30 days before No Response. */
+export function setApplicationStatus(applicationId: string, status: SetStatus): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/applications/${encodeURIComponent(applicationId)}/status`, { status });
+}
+
+/** Marks the Offer on an Application accepted, or takes that back. */
+export function setOfferAccepted(applicationId: string, accepted: boolean): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/applications/${encodeURIComponent(applicationId)}/offer-accepted`, { accepted });
+}
+
+/** Adds a Job Lead by hand. */
+export function addJobLead(jobLead: NewJobLead): Promise<Evaluation> {
+  return requestEvaluation("POST", "/api/job-leads", jobLead);
+}
+
+/** The job seeker applied to a Job Lead: it becomes an Application dated today. */
+export function applyToJobLead(jobLeadId: string): Promise<Evaluation> {
+  return requestEvaluation("POST", `/api/job-leads/${encodeURIComponent(jobLeadId)}/apply`);
 }
 
 export function getSettings(): Promise<SettingsView> {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { evaluate, type JobHuntState } from "./evaluate.ts";
 import type { Contact } from "./contacts.ts";
 import type { Conversation } from "./conversations.ts";
+import type { Application } from "./applications.ts";
 import type { Event, EventDebrief } from "./events.ts";
 import { addDays } from "./period.ts";
 
@@ -16,8 +17,25 @@ function jobHunt(overrides: Partial<JobHuntState> = {}): JobHuntState {
     events: [],
     contacts: [],
     conversations: [],
+    applications: [],
+    jobLeads: [],
     achievements: [],
     pushDays: { ok: true, dates: [] },
+    ...overrides,
+  };
+}
+
+/** An Application, Applied on 20 November and unchanged since, unless `overrides` says otherwise. */
+function application(overrides: Partial<Application> = {}): Application {
+  return {
+    id: "acme",
+    company: "Acme",
+    role: "Junior Developer",
+    url: "https://acme.example/jobs/1",
+    appliedOn: "2026-11-20",
+    status: "applied",
+    statusChangedOn: "2026-11-20",
+    offerAccepted: false,
     ...overrides,
   };
 }
@@ -251,27 +269,22 @@ describe("evaluate", () => {
     });
   });
 
-  describe("Commitments on Tracks that don't count actions yet", () => {
-    it("shows the Commitment without progress or a Streak", () => {
-      const commitment = { track: "application" as const, target: 4, period: "week" as const, startsOn: "2026-11-02" };
-      const state = jobHunt({ commitments: [commitment] });
-
-      const application = evaluate(state, new Date("2026-11-26T12:00:00Z")).tracks.find((t) => t.track === "application");
-      expect(application).toEqual({ track: "application", commitment, progress: null, streak: null, upcomingCommitment: null });
-    });
-
+  describe("Commitments whose actions can't be counted", () => {
     it("still shows a Commitment change waiting for the next Period", () => {
       const state = jobHunt({
         commitments: [
-          { track: "application", target: 2, period: "month", startsOn: "2026-11-01" },
-          { track: "application", target: 3, period: "month", startsOn: "2026-12-01" },
+          { track: "project", target: 2, period: "week", startsOn: "2026-11-02" },
+          { track: "project", target: 3, period: "week", startsOn: "2026-11-30" },
         ],
+        pushDays: { ok: false, problem: "Link your project repo in Settings to count your Push-days." },
       });
 
-      const application = evaluate(state, new Date("2026-11-26T12:00:00Z")).tracks.find((t) => t.track === "application");
-      expect(application).toMatchObject({
-        commitment: { target: 2, period: "month" },
-        upcomingCommitment: { target: 3, period: "month", startsOn: "2026-12-01" },
+      const project = evaluate(state, new Date("2026-11-26T12:00:00Z")).tracks.find((t) => t.track === "project");
+      expect(project).toMatchObject({
+        commitment: { target: 2, period: "week" },
+        progress: null,
+        streak: null,
+        upcomingCommitment: { target: 3, period: "week", startsOn: "2026-11-30" },
       });
     });
   });
@@ -826,6 +839,67 @@ describe("evaluate", () => {
     });
   });
 
+  describe("Application Commitment progress", () => {
+    function applicationTrack(state: JobHuntState, now: string) {
+      return evaluate(state, new Date(now)).tracks.find((t) => t.track === "application")!;
+    }
+
+    it("counts Applications by the date they were applied", () => {
+      const state = jobHunt({
+        commitments: [{ track: "application", target: 5, period: "week", startsOn: "2026-11-02" }],
+        applications: [
+          application({ id: "monday", appliedOn: "2026-11-23" }),
+          // Its status doesn't matter: a rejected Application was still sent.
+          application({ id: "wednesday", appliedOn: "2026-11-25", status: "rejected" }),
+          application({ id: "last-week", appliedOn: "2026-11-22" }),
+        ],
+      });
+
+      expect(applicationTrack(state, "2026-11-26T12:00:00Z").progress).toMatchObject({
+        periodStart: "2026-11-23",
+        periodEnd: "2026-11-29",
+        done: 2,
+        target: 5,
+      });
+    });
+  });
+
+  describe("No Response", () => {
+    /** The Application with `id` as the dashboard is shown it at `now`. */
+    function listed(state: JobHuntState, now: string, id = "acme") {
+      return evaluate(state, new Date(now)).applications.find((a) => a.id === id)!;
+    }
+
+    it("is the status of an Application left at Applied for 30 days", () => {
+      const state = jobHunt({ applications: [application({ appliedOn: "2026-10-27", statusChangedOn: "2026-10-27" })] });
+
+      // 29 days after 27 October is 25 November; 30 days is 26 November.
+      expect(listed(state, "2026-11-25T12:00:00Z").status).toBe("applied");
+      expect(listed(state, "2026-11-26T12:00:00Z").status).toBe("noResponse");
+    });
+
+    it("counts the 30 days from the last status change, so Interviewing goes quiet too", () => {
+      const state = jobHunt({
+        applications: [application({ appliedOn: "2026-09-01", status: "interviewing", statusChangedOn: "2026-10-27" })],
+      });
+
+      expect(listed(state, "2026-11-25T12:00:00Z").status).toBe("interviewing");
+      expect(listed(state, "2026-11-26T12:00:00Z").status).toBe("noResponse");
+    });
+
+    it("never replaces Offer or Rejected, which are already an answer", () => {
+      const state = jobHunt({
+        applications: [
+          application({ id: "offer", appliedOn: "2026-09-01", status: "offer", statusChangedOn: "2026-09-02" }),
+          application({ id: "rejected", appliedOn: "2026-09-01", status: "rejected", statusChangedOn: "2026-09-02" }),
+        ],
+      });
+
+      expect(listed(state, "2026-11-26T12:00:00Z", "offer").status).toBe("offer");
+      expect(listed(state, "2026-11-26T12:00:00Z", "rejected").status).toBe("rejected");
+    });
+  });
+
   describe("Events", () => {
     it("lists Events soonest first", () => {
       const state = jobHunt({
@@ -977,16 +1051,18 @@ describe("evaluate", () => {
       expect(achievement(state, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-26T12:00:00.000Z", isNew: true });
     });
 
-    it("lists the Project, Networking and Interview Prep Achievements under their Tracks and the Streak ones under no Track", () => {
+    it("lists each Track's Achievements under it and the Streak ones under no Track", () => {
       const achievements = evaluate(jobHunt(), new Date(now)).achievements;
       const trackOf = (id: string) => achievements.find((a) => a.id === id)?.track;
 
-      // First Push, 4 Milestone, 7 Networking, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
-      expect(achievements).toHaveLength(37);
+      // First Push, 4 Milestone, 7 Networking, 9 Application, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
+      expect(achievements).toHaveLength(46);
       expect(["firstPush", "mvpShipped", "firstRealUser", "rightOnTime", "comeback"].map(trackOf)).toEqual(Array(5).fill("project"));
       expect(["showedUp", "helloWorld", "inTheWild", "theyWroteBack", "regular5", "regular10", "regular25"].map(trackOf)).toEqual(
         Array(7).fill("networking"),
       );
+      const application = ["shotTaken", "volume10", "volume25", "volume50", "volume100", "callback", "thickSkin", "offer", "hired"];
+      expect(application.map(trackOf)).toEqual(Array(9).fill("application"));
       expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "blind75"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
       expect(["onFire", "unstoppable", "habitFormed", "insured"].map(trackOf)).toEqual(Array(4).fill(null));
     });
@@ -1064,6 +1140,58 @@ describe("evaluate", () => {
 
         const reachedOut = jobHunt({ contacts: [contact({ id: "ada" }), contact({ id: "grace", reachedOut: true })] });
         expect(achievement(reachedOut, now, "theyWroteBack").isNew).toBe(true);
+      });
+    });
+
+    describe("Applications", () => {
+      /** `count` Applications, each set to `status`. `Application["status"]` is the type of that field. */
+      function applications(count: number, status: Application["status"] = "applied") {
+        return Array.from({ length: count }, (_, i) => application({ id: `application-${i}`, status }));
+      }
+
+      it("earns Shot Taken for the first Application", () => {
+        expect(achievement(jobHunt(), now, "shotTaken")).toMatchObject({ name: "Shot Taken", track: "application", earnedAt: null });
+        expect(achievement(jobHunt({ applications: applications(1) }), now, "shotTaken").isNew).toBe(true);
+      });
+
+      it("earns Volume (10), (25), (50) and (100) at exactly that many Applications, whatever their status", () => {
+        for (const needed of [10, 25, 50, 100]) {
+          const id = `volume${needed}`;
+          expect(achievement(jobHunt({ applications: applications(needed - 1) }), now, id).earnedAt).toBeNull();
+          expect(achievement(jobHunt({ applications: applications(needed, "rejected") }), now, id)).toMatchObject({
+            name: `Volume (${needed})`,
+            track: "application",
+            isNew: true,
+          });
+        }
+      });
+
+      it("earns Callback when an Application moves to Interviewing, or straight to an Offer", () => {
+        expect(achievement(jobHunt({ applications: applications(3) }), now, "callback")).toMatchObject({ name: "Callback", earnedAt: null });
+        expect(achievement(jobHunt({ applications: applications(1, "interviewing") }), now, "callback").isNew).toBe(true);
+        expect(achievement(jobHunt({ applications: applications(1, "offer") }), now, "callback").isNew).toBe(true);
+      });
+
+      it("earns Thick Skin at 10 Applications marked Rejected, not 9", () => {
+        const nine = jobHunt({ applications: [...applications(9, "rejected"), application({ id: "waiting" })] });
+        expect(achievement(nine, now, "thickSkin")).toMatchObject({ name: "Thick Skin", earnedAt: null });
+        expect(achievement(jobHunt({ applications: applications(10, "rejected") }), now, "thickSkin").isNew).toBe(true);
+      });
+
+      it("doesn't count an Application gone No Response as Rejected toward Thick Skin", () => {
+        const quiet = Array.from({ length: 10 }, (_, i) => application({ id: `quiet-${i}`, appliedOn: "2026-08-01", statusChangedOn: "2026-08-01" }));
+        expect(achievement(jobHunt({ applications: quiet }), now, "thickSkin").earnedAt).toBeNull();
+      });
+
+      it("earns Offer! when an Application reaches Offer", () => {
+        expect(achievement(jobHunt({ applications: applications(1, "interviewing") }), now, "offer")).toMatchObject({ name: "Offer!", earnedAt: null });
+        expect(achievement(jobHunt({ applications: applications(1, "offer") }), now, "offer").isNew).toBe(true);
+      });
+
+      it("earns Hired only once an Offer is accepted", () => {
+        expect(achievement(jobHunt({ applications: applications(1, "offer") }), now, "hired")).toMatchObject({ name: "Hired", earnedAt: null });
+        const accepted = jobHunt({ applications: [application({ status: "offer", offerAccepted: true })] });
+        expect(achievement(accepted, now, "hired").isNew).toBe(true);
       });
     });
 

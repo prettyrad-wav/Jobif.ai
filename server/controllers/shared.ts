@@ -3,6 +3,7 @@
 import type { Request, Response } from "express";
 import type { Commitment } from "../../core/commitments.ts";
 import { evaluate, type PushDays } from "../../core/evaluate.ts";
+import { localDate, type LocalDate } from "../../core/period.ts";
 import { pushDaysQuery } from "../../core/pushDays.ts";
 import { PushDaysError, type PushDaysReader } from "../../github/pushDays.ts";
 import { readJobHuntState, readSettings, recordAchievements } from "../../template/jobHuntRepo.ts";
@@ -15,6 +16,13 @@ export function repoDirOf(req: Request): string {
 /** The current time, from the clock given to `createApp`. */
 export function nowOf(req: Request): Date {
   return req.app.locals.now();
+}
+
+/** Today's date in the job seeker's time zone, from settings.json. */
+export async function todayOf(req: Request): Promise<LocalDate> {
+  const now = nowOf(req);
+  const { settings } = await readJobHuntState(repoDirOf(req), now);
+  return localDate(now, settings.timeZone);
 }
 
 /**

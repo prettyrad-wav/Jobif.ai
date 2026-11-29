@@ -24,6 +24,3 @@ export const TRACK_ACTIONS: Record<Track, string> = {
   application: "applications",
   interviewPrep: "problems",
 };
-
-/** The Tracks whose actions are counted so far. The others join in their own slices. */
-export const COUNTED_TRACKS: readonly Track[] = ["project", "networking", "interviewPrep"];

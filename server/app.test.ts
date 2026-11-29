@@ -279,18 +279,6 @@ describe("server", () => {
     expect((await readDataFile("commitments.json")).commitments).toEqual([]);
   });
 
-  it("sets a Commitment on a Track that doesn't count its actions yet", async () => {
-    await setTimeZone("UTC");
-    const response = await send("PUT", "/api/commitments/application", { target: 2, period: "month" });
-
-    expect(response.status).toBe(200);
-    expect((await readDataFile("commitments.json")).commitments).toEqual([
-      { track: "application", target: 2, period: "month", startsOn: "2026-11-01" },
-    ]);
-    const application = (await response.json()).tracks.find((t: { track: string }) => t.track === "application");
-    expect(application).toMatchObject({ commitment: { target: 2, period: "month" }, progress: null, streak: null });
-  });
-
   describe("Events", () => {
     beforeEach(() => setTimeZone("UTC"));
 
@@ -1317,6 +1305,126 @@ describe("server", () => {
       expect((await send("PUT", "/api/milestones/pivotCheckpoint/hit")).status).toBe(404);
       expect((await send("PUT", "/api/milestones/promotion/hit")).status).toBe(404);
       expect((await send("POST", "/api/milestones/promotion/reschedules", { date: "2026-12-20" })).status).toBe(404);
+    });
+  });
+
+  describe("Applications and Job Leads", () => {
+    // A fixed time zone, so "today" is Wednesday 25 November 2026.
+    beforeEach(() => setTimeZone("UTC"));
+
+    async function onlyApplication() {
+      const { applications } = await readDataFile("applications.json");
+      expect(applications).toHaveLength(1);
+      return applications[0];
+    }
+
+    /** Adds a Job Lead and applies to it, the one way an Application is made from the dashboard. Returns its id. */
+    async function applyToAcme(): Promise<string> {
+      await send("POST", "/api/job-leads", { company: "Acme", role: "Junior Developer" });
+      const [lead] = (await readDataFile("job-leads.json")).jobLeads;
+      await send("POST", `/api/job-leads/${lead.id}/apply`);
+      return (await onlyApplication()).id;
+    }
+
+    it("turns a Job Lead into an Application dated today, removing the Job Lead", async () => {
+      await send("POST", "/api/job-leads", { company: "Acme", role: "Junior Developer", url: "https://acme.example/jobs/1" });
+      const [lead] = (await readDataFile("job-leads.json")).jobLeads;
+      expect(lead).toMatchObject({ company: "Acme", role: "Junior Developer", url: "https://acme.example/jobs/1" });
+
+      const response = await send("POST", `/api/job-leads/${lead.id}/apply`);
+
+      expect(response.status).toBe(200);
+      expect((await readDataFile("job-leads.json")).jobLeads).toEqual([]);
+      const application = await onlyApplication();
+      expect(application).toEqual({
+        id: expect.any(String),
+        company: "Acme",
+        role: "Junior Developer",
+        url: "https://acme.example/jobs/1",
+        appliedOn: "2026-11-25",
+        status: "applied",
+        statusChangedOn: "2026-11-25",
+        offerAccepted: false,
+      });
+      const body = await response.json();
+      expect(body.jobLeads).toEqual([]);
+      expect(body.applications).toMatchObject([{ id: application.id, status: "applied" }]);
+      expect(body.achievements.find((a: { id: string }) => a.id === "shotTaken").isNew).toBe(true);
+    });
+
+    it("makes only one Application when a Job Lead is applied to twice at once", async () => {
+      await send("POST", "/api/job-leads", { company: "Acme", role: "Junior Developer" });
+      const [lead] = (await readDataFile("job-leads.json")).jobLeads;
+
+      const responses = await Promise.all([
+        send("POST", `/api/job-leads/${lead.id}/apply`),
+        send("POST", `/api/job-leads/${lead.id}/apply`),
+      ]);
+
+      expect(responses.map((r) => r.status).sort()).toEqual([200, 404]);
+      await onlyApplication();
+    });
+
+    it("counts an Application toward the Application Commitment", async () => {
+      await send("PUT", "/api/commitments/application", { target: 5, period: "week" });
+      await send("POST", "/api/job-leads", { company: "Acme", role: "Junior Developer" });
+      const [lead] = (await readDataFile("job-leads.json")).jobLeads;
+
+      const body = await (await send("POST", `/api/job-leads/${lead.id}/apply`)).json();
+
+      expect(body.tracks.find((t: { track: string }) => t.track === "application").progress.done).toBe(1);
+    });
+
+    it("rejects a Job Lead without a company or role, or with a link that isn't a web address", async () => {
+      const response = await send("POST", "/api/job-leads", { company: " ", url: "acme.example" });
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).errors).toEqual([
+        "Enter the company.",
+        "Enter the role.",
+        "The job's link must be a web address starting with http:// or https://.",
+      ]);
+      expect((await readDataFile("job-leads.json")).jobLeads).toEqual([]);
+    });
+
+    it("sets an Application's status, restarting its 30 days before No Response", async () => {
+      const id = await applyToAcme();
+      now = new Date("2026-12-28T12:00:00Z");
+      const before = await (await send("GET", "/api/evaluation")).json();
+      expect(before.applications[0].status).toBe("noResponse");
+
+      const response = await send("PUT", `/api/applications/${id}/status`, { status: "applied" });
+
+      expect(await onlyApplication()).toMatchObject({ status: "applied", statusChangedOn: "2026-12-28" });
+      expect((await response.json()).applications[0].status).toBe("applied");
+    });
+
+    it("earns Hired for accepting an Offer, which only an Application at Offer can do", async () => {
+      const id = await applyToAcme();
+
+      const tooEarly = await send("PUT", `/api/applications/${id}/offer-accepted`, { accepted: true });
+      expect(tooEarly.status).toBe(400);
+
+      await send("PUT", `/api/applications/${id}/status`, { status: "offer" });
+      const response = await send("PUT", `/api/applications/${id}/offer-accepted`, { accepted: true });
+
+      expect(await onlyApplication()).toMatchObject({ status: "offer", offerAccepted: true });
+      const hired = (await response.json()).achievements.find((a: { id: string }) => a.id === "hired");
+      expect(hired.isNew).toBe(true);
+    });
+
+    it("rejects a status that isn't one the job seeker can set, including No Response", async () => {
+      const id = await applyToAcme();
+
+      const response = await send("PUT", `/api/applications/${id}/status`, { status: "noResponse" });
+
+      expect(response.status).toBe(400);
+      expect((await onlyApplication()).status).toBe("applied");
+    });
+
+    it("answers 404 for an Application or Job Lead that doesn't exist", async () => {
+      expect((await send("PUT", "/api/applications/nope/status", { status: "rejected" })).status).toBe(404);
+      expect((await send("POST", "/api/job-leads/nope/apply")).status).toBe(404);
     });
   });
 

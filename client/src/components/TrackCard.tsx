@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import type { CommitmentChange } from "../../../core/commitments.ts";
 import type { TrackSummary } from "../../../core/evaluate.ts";
 // A plain `import` (not `import type`) because these are values, but they're only small lookups.
-import { COUNTED_TRACKS, TRACK_NAMES } from "../../../core/tracks.ts";
+import { TRACK_NAMES } from "../../../core/tracks.ts";
 import { CommitmentForm } from "./CommitmentForm.tsx";
 import { ProgressBar } from "./ProgressBar.tsx";
 import { StreakFlame } from "./StreakFlame.tsx";
@@ -33,9 +33,6 @@ export function TrackCard({
         <p className="track-problem">
           {problem} <Link to="/settings">Open Settings</Link>
         </p>
-      )}
-      {commitment && !COUNTED_TRACKS.includes(track) && (
-        <p className="not-counted">Progress tracking for this Track is coming soon.</p>
       )}
       <CommitmentForm
         // Remount the form when the saved Commitments change, so its boxes show the new values.
