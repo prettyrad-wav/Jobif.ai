@@ -4,8 +4,10 @@
 // Settings endpoints answer with the saved settings instead, since they don't change the game.
 
 // `import type` brings in only the types: none of core's code ends up in the browser bundle from these lines.
+import type { NewJobLead, SetStatus } from "../../core/applications.ts";
 import type { CommitmentChange } from "../../core/commitments.ts";
 import type { DiscoveryKind, RunStatus } from "../../core/discovery.ts";
+import type { ContactDetails } from "../../core/contacts.ts";
 import type { Evaluation } from "../../core/evaluate.ts";
 import type { EventDebrief, NewEvent } from "../../core/events.ts";
 import type { MilestoneKind } from "../../core/milestones.ts";
@@ -66,11 +68,14 @@ export function setGoing(eventId: string, going: boolean): Promise<Evaluation> {
   return requestEvaluation("PUT", `/api/events/${encodeURIComponent(eventId)}/going`, { going });
 }
 
-/**
- * The Event Debrief answers as the dashboard sends them. `Omit<…, "completedAt">` is the Debrief
- * without that field: the server records when it was filled in.
- */
-export type DebriefAnswers = Omit<EventDebrief, "completedAt">;
+/** A Contact's details as typed into a form: blank boxes are sent as "". */
+export type ContactInput = Record<keyof ContactDetails, string>;
+
+/** A row in the Event Debrief's people met: an existing Contact has an id, a new one doesn't. */
+export type PersonMet = Omit<ContactInput, "whereMet"> & { id?: string };
+
+/** The Event Debrief answers. `contacts` is the full list of people met, left out if they didn't go. */
+export type DebriefAnswers = Omit<EventDebrief, "completedAt"> & { contacts?: PersonMet[] };
 
 export function completeDebrief(eventId: string, answers: DebriefAnswers): Promise<Evaluation> {
   return requestEvaluation("PUT", `/api/events/${encodeURIComponent(eventId)}/debrief`, answers);
@@ -84,6 +89,52 @@ export function getDiscoveryStatus(kind: DiscoveryKind): Promise<RunStatus> {
 /** Starts the job seeker's agent discovering `kind` in the background. Poll getDiscoveryStatus until it finishes. */
 export function startDiscovery(kind: DiscoveryKind): Promise<RunStatus> {
   return request("POST", `/api/discovery/${kind}`);
+export function addContact(details: ContactInput): Promise<Evaluation> {
+  return requestEvaluation("POST", "/api/contacts", details);
+}
+
+export function editContact(contactId: string, details: ContactInput): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/contacts/${encodeURIComponent(contactId)}`, details);
+}
+
+/** Checks or unchecks whether a Contact has reached out to the job seeker. */
+export function setReachedOut(contactId: string, reachedOut: boolean): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/contacts/${encodeURIComponent(contactId)}/reached-out`, { reachedOut });
+}
+
+export function deleteContact(contactId: string): Promise<Evaluation> {
+  return requestEvaluation("DELETE", `/api/contacts/${encodeURIComponent(contactId)}`);
+}
+
+/** A Conversation to log: with an existing Contact, a new one, or someone named in `who`. */
+export type ConversationForm = { date: string; notes: string } & (
+  | { contactId: string }
+  | { newContact: ContactInput }
+  | { who: string }
+);
+
+export function logConversation(conversation: ConversationForm): Promise<Evaluation> {
+  return requestEvaluation("POST", "/api/conversations", conversation);
+}
+
+/** Sets an Application's status, which restarts its 30 days before No Response. */
+export function setApplicationStatus(applicationId: string, status: SetStatus): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/applications/${encodeURIComponent(applicationId)}/status`, { status });
+}
+
+/** Marks the Offer on an Application accepted, or takes that back. */
+export function setOfferAccepted(applicationId: string, accepted: boolean): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/applications/${encodeURIComponent(applicationId)}/offer-accepted`, { accepted });
+}
+
+/** Adds a Job Lead by hand. */
+export function addJobLead(jobLead: NewJobLead): Promise<Evaluation> {
+  return requestEvaluation("POST", "/api/job-leads", jobLead);
+}
+
+/** The job seeker applied to a Job Lead: it becomes an Application dated today. */
+export function applyToJobLead(jobLeadId: string): Promise<Evaluation> {
+  return requestEvaluation("POST", `/api/job-leads/${encodeURIComponent(jobLeadId)}/apply`);
 }
 
 export function getSettings(): Promise<SettingsView> {

@@ -71,7 +71,7 @@ _Avoid_: Survey, follow-up form
 
 **Contact**:
 A person the job seeker met while networking, with how to reach them and where they met.
-_Avoid_: Connection, lead
+_Avoid_: Lead
 
 **Conversation**:
 A one-on-one networking chat outside an Event, such as a coffee chat or a short call. It counts toward the Networking Commitment like an attended Event.
@@ -90,12 +90,8 @@ A job the job seeker has applied to. Applications count toward the Application C
 The Contact who led the job seeker to an Application. An Application has at most one.
 _Avoid_: Warm intro (that's the Achievement), recommendation
 
-**Correspondence**:
-A dated message about an Application, either sent or received, such as a follow-up email to a recruiter or a reply asking for availability.
-_Avoid_: Touchpoint, interaction, follow-up (a follow-up is just one kind of sent Correspondence)
-
 **No Response**:
-The status of an Application with no Correspondence for 30 days since the last Correspondence, or since it was applied if there's none.
+The status of an Application still at Applied or Interviewing when its status hasn't changed for 30 days. Setting its status again, even to the same one, starts the 30 days over.
 _Avoid_: Ghosted
 
 ## Engagement
