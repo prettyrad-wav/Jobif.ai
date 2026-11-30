@@ -6,8 +6,11 @@
 
 import { join } from "node:path";
 import express from "express";
+import { runAgent as runInstalledAgent } from "./agentRunner.ts";
+import { createDiscoveryRunner, type RunAgent } from "./discovery.ts";
 import { commitmentsRouter } from "./routes/commitments.ts";
 import { evaluationRouter } from "./routes/evaluation.ts";
+import { discoveryRouter } from "./routes/discovery.ts";
 import { eventsRouter } from "./routes/events.ts";
 import { interviewPrepRouter } from "./routes/interviewPrep.ts";
 import { milestonesRouter } from "./routes/milestones.ts";
@@ -19,24 +22,31 @@ export interface AppOptions {
   clientDir?: string;
   /** The clock. Tests pass a fixed one; the real server uses the current time. */
   now?: () => Date;
+  /** Runs the job seeker's agent for discovery. Tests pass a stand-in; the real server runs their installed CLI. */
+  runAgent?: RunAgent;
 }
 
 /**
  * @param repoDir the job-hunt repo to read and write
- * The second parameter is unpacked into `clientDir` and `now` right in the signature. `now = …`
+ * The second parameter is unpacked into its options right in the signature. `now = …`
  * gives a default when it's left out, and `= {}` lets callers skip the options entirely.
  */
-export function createApp(repoDir: string, { clientDir, now = () => new Date() }: AppOptions = {}): express.Express {
+export function createApp(
+  repoDir: string,
+  { clientDir, now = () => new Date(), runAgent = runInstalledAgent }: AppOptions = {},
+): express.Express {
   const app = express();
   app.use(express.json());
 
   // `app.locals` is Express's place for app-wide values. Controllers read the repo folder from here.
   app.locals.repoDir = repoDir;
   app.locals.now = now;
+  app.locals.discovery = createDiscoveryRunner(repoDir, now, runAgent);
 
   app.use("/api/evaluation", evaluationRouter);
   app.use("/api/commitments", commitmentsRouter);
   app.use("/api/events", eventsRouter);
+  app.use("/api/discovery", discoveryRouter);
   app.use("/api/interview-prep", interviewPrepRouter);
   app.use("/api/onboarding", onboardingRouter);
   app.use("/api/settings", settingsRouter);

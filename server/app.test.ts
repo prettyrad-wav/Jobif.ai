@@ -5,7 +5,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createJobHuntRepo } from "../template/jobHuntRepo.ts";
+import { createJobHuntRepo, saveLocation } from "../template/jobHuntRepo.ts";
+import type { AgentRunOptions, AgentRunResult } from "./agentRunner.ts";
 import { createApp } from "./app.ts";
 
 describe("server", () => {
@@ -967,5 +968,125 @@ describe("serving the dashboard", () => {
     const response = await fetch(`${baseUrl}/api/nope`);
 
     expect(response.status).toBe(404);
+  });
+});
+
+describe("Event discovery", () => {
+  let tempDir: string;
+  let repoDir: string;
+  let server: Server;
+  let baseUrl: string;
+  let now: Date;
+  /** Each run the server starts, with the options it gave the agent and a way to finish it. */
+  let runs: { options: AgentRunOptions; finish: (result: AgentRunResult) => void }[];
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), "jobif-"));
+    repoDir = join(tempDir, "my-job-hunt");
+    await createJobHuntRepo(repoDir);
+    await saveLocation(repoDir, { place: "Tampa, FL", searchRadiusMiles: 25, remotePreference: "any" });
+    now = new Date("2026-11-25T12:00:00Z");
+    runs = [];
+    // A stand-in for the job seeker's agent CLI, which the test finishes when it's ready.
+    const runAgent = (options: AgentRunOptions) =>
+      new Promise<AgentRunResult>((finish) => runs.push({ options, finish }));
+    server = createApp(repoDir, { now: () => now, runAgent }).listen(0);
+    await new Promise((resolve) => server.once("listening", resolve));
+    baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterEach(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  async function evaluation() {
+    return (await fetch(`${baseUrl}/api/evaluation`)).json();
+  }
+
+  async function startRun() {
+    return fetch(`${baseUrl}/api/discovery/events`, { method: "POST" });
+  }
+
+  async function runStatus() {
+    return (await fetch(`${baseUrl}/api/discovery/events`)).json();
+  }
+
+  /** Waits until the server has started the agent: it checks the location first. */
+  async function agentStarted() {
+    while (runs.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    return runs[0];
+  }
+
+  /** Polls, as the dashboard does, until the run is no longer running. */
+  async function finishedStatus() {
+    for (;;) {
+      const status = await runStatus();
+      if (status.state !== "running") return status;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+
+  it("reminds the job seeker to find Events when discovery has never run", async () => {
+    expect((await evaluation()).eventDiscovery).toEqual({ lastRunAt: null, isStale: true });
+    expect(await runStatus()).toEqual({ state: "idle" });
+  });
+
+  it("runs the agent with /find-events in the job-hunt repo, and records when it last ran", async () => {
+    const response = await startRun();
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ state: "running", startedAt: "2026-11-25T12:00:00.000Z" });
+    const run = await agentStarted();
+    expect(run.options.cwd).toBe(repoDir);
+    expect(run.options.prompt).toContain("find-events");
+
+    now = new Date("2026-11-25T12:03:00Z");
+    run.finish({ ok: true, cli: "claude" });
+
+    expect(await finishedStatus()).toEqual({ state: "succeeded", finishedAt: "2026-11-25T12:03:00.000Z" });
+    expect((await evaluation()).eventDiscovery).toEqual({ lastRunAt: "2026-11-25T12:03:00.000Z", isStale: false });
+  });
+
+  it("shows the agent's error when a run fails, leaving when discovery last ran alone", async () => {
+    await startRun();
+    (await agentStarted()).finish({ ok: false, error: "Claude Code isn't logged in. Run `claude` once in a terminal and log in, then try again." });
+
+    expect(await finishedStatus()).toEqual({
+      state: "failed",
+      finishedAt: "2026-11-25T12:00:00.000Z",
+      error: "Claude Code isn't logged in. Run `claude` once in a terminal and log in, then try again.",
+    });
+    expect((await evaluation()).eventDiscovery.lastRunAt).toBeNull();
+  });
+
+  it("asks for a location instead of running the agent when none is saved", async () => {
+    const path = join(repoDir, "data", "settings.json");
+    const { location: _, ...settings } = JSON.parse(await readFile(path, "utf8"));
+    await writeFile(path, JSON.stringify(settings));
+
+    await startRun();
+
+    expect(await finishedStatus()).toMatchObject({ state: "failed", error: expect.stringMatching(/^Set your location/) });
+    expect(runs).toHaveLength(0);
+    expect((await evaluation()).eventDiscovery.lastRunAt).toBeNull();
+  });
+
+  it("doesn't start a second run while one is running", async () => {
+    await startRun();
+    await agentStarted();
+    const second = await startRun();
+
+    expect(second.status).toBe(202);
+    expect((await second.json()).state).toBe("running");
+    expect(runs).toHaveLength(1);
+  });
+
+  it("shows when the /find-events slash command last ran, from events.json", async () => {
+    const path = join(repoDir, "data", "events.json");
+    const file = JSON.parse(await readFile(path, "utf8"));
+    await writeFile(path, JSON.stringify({ ...file, lastDiscoveredAt: "2026-11-10T09:00:00Z" }));
+
+    expect((await evaluation()).eventDiscovery).toEqual({ lastRunAt: "2026-11-10T09:00:00Z", isStale: true });
   });
 });

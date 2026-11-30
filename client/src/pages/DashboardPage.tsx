@@ -1,6 +1,6 @@
 import type { CommitmentChange } from "../../../core/commitments.ts";
 import type { ChecklistProblem, ListedEvent } from "../../../core/evaluate.ts";
-import { changeCommitment, checkOffProblem, hitMilestone, rescheduleMilestone, setGoing, uncheckProblem } from "../api.ts";
+import { changeCommitment, checkOffProblem, getEvaluation, hitMilestone, rescheduleMilestone, setGoing, uncheckProblem } from "../api.ts";
 import { Blind75Checklist } from "../components/Blind75Checklist.tsx";
 import { EventDebriefForm } from "../components/EventDebriefForm.tsx";
 import { EventsSection } from "../components/EventsSection.tsx";
@@ -55,7 +55,13 @@ export function DashboardPage() {
           <TrackCard key={summary.track} summary={summary} onSaveCommitment={saveCommitment} />
         ))}
       </section>
-      <EventsSection events={evaluation.events} onChangeGoing={changeGoing} onSaved={show} />
+      <EventsSection
+        events={evaluation.events}
+        discovery={evaluation.eventDiscovery}
+        onChangeGoing={changeGoing}
+        onSaved={show}
+        onDiscovered={() => void update(getEvaluation)}
+      />
       <TrophyShelf achievements={evaluation.achievements} />
       <Blind75Checklist categories={evaluation.blind75.categories} onToggle={toggleProblem} />
     </>

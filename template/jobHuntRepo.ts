@@ -4,7 +4,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { AGENTS_MD, SKILL_FILES } from "./agentFiles.ts";
 import type { EarnedAchievement } from "../core/achievements.ts";
 import { withCommitmentChange, type CommitmentChange } from "../core/commitments.ts";
 import type { JobHuntState, SolvedProblem } from "../core/evaluate.ts";
@@ -39,13 +40,6 @@ const DATA_FILES: Record<string, object> = {
 const TOKEN_ENV_FILE = ".env";
 const TOKEN_ENV_PREFIX = "GITHUB_TOKEN=";
 
-const AGENTS_MD = `# My job hunt
-
-This repo holds my Jobif.ai data. Run \`npx jobif\` here to open the dashboard.
-
-<!-- Instructions describing the data files for your agent will be added here. -->
-`;
-
 // Claude Code reads CLAUDE.md; "@AGENTS.md" pulls in AGENTS.md so both agents share one file.
 const CLAUDE_MD = `@AGENTS.md
 `;
@@ -60,6 +54,7 @@ export async function createJobHuntRepo(dir: string): Promise<void> {
     ["AGENTS.md", AGENTS_MD],
     ["CLAUDE.md", CLAUDE_MD],
     [".gitignore", GITIGNORE],
+    ...Object.entries(SKILL_FILES),
   ];
   for (const [name, contents] of Object.entries(DATA_FILES)) {
     const json = emptyDataFile(contents);
@@ -76,9 +71,8 @@ export async function createJobHuntRepo(dir: string): Promise<void> {
     throw new JobHuntRepoExistsError(dir, existing);
   }
 
-  await mkdir(join(dir, "data"), { recursive: true });
-
   for (const [path, contents] of files) {
+    await mkdir(dirname(join(dir, path)), { recursive: true });
     // "wx" means "create, but fail if the file already exists": a last guard against overwriting data.
     await writeFile(join(dir, path), contents, { flag: "wx" });
   }
@@ -121,6 +115,8 @@ export async function readJobHuntState(dir: string, now: Date): Promise<JobHuntS
     milestones: files["milestones.json"].milestones,
     events: files["events.json"].events,
     achievements: files["achievements.json"].achievements,
+    // Older events.json files lack it, which just means discovery hasn't run yet.
+    eventsLastDiscoveredAt: files["events.json"].lastDiscoveredAt ?? null,
   };
 }
 
@@ -273,6 +269,14 @@ export async function addEvent(dir: string, newEvent: NewEvent): Promise<void> {
   // A random id, so Events added here and by the discovery skill never clash.
   const event: Event = { id: randomUUID(), ...newEvent, status: "notGoing", debrief: null };
   await updateDataFile(dir, "events.json", (file) => ({ ...file, events: [...file.events, event] }));
+}
+
+/**
+ * Records that Event discovery ran at `at`. The /find-events skill records this itself; a headless
+ * run from the dashboard records it again once the agent finishes, in case the agent didn't.
+ */
+export async function recordEventDiscovery(dir: string, at: Date): Promise<void> {
+  await updateDataFile(dir, "events.json", (file) => ({ ...file, lastDiscoveredAt: at.toISOString() }));
 }
 
 /** Saves whether the job seeker is going to the Event with `id`. */

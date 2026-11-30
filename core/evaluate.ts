@@ -10,6 +10,7 @@ import {
 } from "./achievements.ts";
 import { BLIND_75, isBlind75Problem, neetCodeUrl } from "./blind75.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
+import { discoveryStatus, type DiscoveryStatus } from "./discovery.ts";
 import { eventDate, googleCalendarUrl, isAttended, isDebriefPending, isPast, type Event } from "./events.ts";
 import { milestoneStatuses, type Milestone, type MilestoneStatus } from "./milestones.ts";
 import {
@@ -47,6 +48,8 @@ export interface JobHuntState {
   events: Event[];
   /** The Achievements recorded as earned so far. */
   achievements: EarnedAchievement[];
+  /** When Event discovery last ran, as an ISO timestamp, or null if it never has. */
+  eventsLastDiscoveredAt: string | null;
 }
 
 /** How far the job seeker is through their Commitment in the current Period. */
@@ -125,6 +128,8 @@ export interface Evaluation {
   events: ListedEvent[];
   /** Going Events whose date has passed and whose Event Debrief isn't filled in. The dashboard blocks until there are none. */
   pendingDebriefs: ListedEvent[];
+  /** When Event discovery last ran, and whether to remind the job seeker to run it again. */
+  eventDiscovery: DiscoveryStatus;
 }
 
 export function evaluate(state: JobHuntState, now: Date): Evaluation {
@@ -216,6 +221,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     achievements,
     events,
     pendingDebriefs,
+    eventDiscovery: discoveryStatus(state.eventsLastDiscoveredAt, now),
   };
 }
 

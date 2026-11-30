@@ -3,6 +3,7 @@
 import type { Request, Response } from "express";
 import { evaluate } from "../../core/evaluate.ts";
 import { readJobHuntState, recordAchievements } from "../../template/jobHuntRepo.ts";
+import type { DiscoveryRunner } from "../discovery.ts";
 
 /** The job-hunt repo this server reads and writes, set in `createApp`. */
 export function repoDirOf(req: Request): string {
@@ -12,6 +13,11 @@ export function repoDirOf(req: Request): string {
 /** The current time, from the clock given to `createApp`. */
 export function nowOf(req: Request): Date {
   return req.app.locals.now();
+}
+
+/** The headless discovery runs, set in `createApp`. */
+export function discoveryRunnerOf(req: Request): DiscoveryRunner {
+  return req.app.locals.discovery;
 }
 
 /**

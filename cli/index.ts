@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import open from "open";
 import { createApp } from "../server/app.ts";
+import { updateAgentFiles } from "../template/agentFiles.ts";
 import { createJobHuntRepo, isJobHuntRepo, JobHuntRepoExistsError } from "../template/jobHuntRepo.ts";
 
 const PORT = 4321;
@@ -32,11 +33,13 @@ async function init(dir: string | undefined): Promise<void> {
   console.log(`Next: cd ${dir} && npx jobif`);
 }
 
-function start(): void {
+async function start(): Promise<void> {
   const repoDir = process.cwd();
   if (!isJobHuntRepo(repoDir)) {
     fail("This folder isn't a job-hunt repo. Create one with `npx jobif init <dir>`, then run `npx jobif` inside it.");
   }
+  // A newer jobif may ship newer skills, such as /find-events, for the agent and the dashboard's buttons.
+  await updateAgentFiles(repoDir);
 
   // The built dashboard is next to this file's folder: dist/cli/ and dist/client/
   const clientDir = join(import.meta.dirname, "../client");
@@ -63,7 +66,7 @@ const [command, ...args] = process.argv.slice(2);
 if (command === "init") {
   await init(args[0]);
 } else if (command === undefined) {
-  start();
+  await start();
 } else {
   fail(`Unknown command "${command}". Use \`jobif init <dir>\` or just \`jobif\`.`);
 }
