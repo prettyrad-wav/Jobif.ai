@@ -6,6 +6,7 @@
 // `import type` brings in only the types: none of core's code ends up in the browser bundle from these lines.
 import type { NewJobLead, SetStatus } from "../../core/applications.ts";
 import type { CommitmentChange } from "../../core/commitments.ts";
+import type { DiscoveryKind, RunStatus } from "../../core/discovery.ts";
 import type { ContactDetails } from "../../core/contacts.ts";
 import type { Evaluation } from "../../core/evaluate.ts";
 import type { EventDebrief, NewEvent } from "../../core/events.ts";
@@ -80,6 +81,14 @@ export function completeDebrief(eventId: string, answers: DebriefAnswers): Promi
   return requestEvaluation("PUT", `/api/events/${encodeURIComponent(eventId)}/debrief`, answers);
 }
 
+/** Where the latest headless discovery run of `kind` is up to. */
+export function getDiscoveryStatus(kind: DiscoveryKind): Promise<RunStatus> {
+  return request("GET", `/api/discovery/${kind}`);
+}
+
+/** Starts the job seeker's agent discovering `kind` in the background. Poll getDiscoveryStatus until it finishes. */
+export function startDiscovery(kind: DiscoveryKind): Promise<RunStatus> {
+  return request("POST", `/api/discovery/${kind}`);
 export function addContact(details: ContactInput): Promise<Evaluation> {
   return requestEvaluation("POST", "/api/contacts", details);
 }

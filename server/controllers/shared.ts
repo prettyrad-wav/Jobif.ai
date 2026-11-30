@@ -1,12 +1,13 @@
 // Helpers every controller uses.
 
 import type { Request, Response } from "express";
+import { readJobHuntState, recordAchievements, readSettings } from "../../template/jobHuntRepo.ts";
+import type { DiscoveryRunner } from "../discovery.ts";
 import type { Commitment } from "../../core/commitments.ts";
 import { evaluate, type PushDays } from "../../core/evaluate.ts";
 import { localDate, type LocalDate } from "../../core/period.ts";
 import { pushDaysQuery } from "../../core/pushDays.ts";
 import { PushDaysError, type PushDaysReader } from "../../github/pushDays.ts";
-import { readJobHuntState, readSettings, recordAchievements } from "../../template/jobHuntRepo.ts";
 
 /** The job-hunt repo this server reads and writes, set in `createApp`. */
 export function repoDirOf(req: Request): string {
@@ -18,6 +19,9 @@ export function nowOf(req: Request): Date {
   return req.app.locals.now();
 }
 
+/** The headless discovery runs, set in `createApp`. */
+export function discoveryRunnerOf(req: Request): DiscoveryRunner {
+  return req.app.locals.discovery;
 /** Today's date in the job seeker's time zone, from settings.json. */
 export async function todayOf(req: Request): Promise<LocalDate> {
   const now = nowOf(req);

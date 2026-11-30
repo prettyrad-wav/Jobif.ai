@@ -1,5 +1,7 @@
 import type { JobLead, SetStatus } from "../../../core/applications.ts";
 import type { CommitmentChange } from "../../../core/commitments.ts";
+import type { ChecklistProblem, ListedEvent } from "../../../core/evaluate.ts";
+import { changeCommitment, checkOffProblem, getEvaluation, hitMilestone, rescheduleMilestone, setGoing, uncheckProblem } from "../api.ts";
 import type { Contact } from "../../../core/contacts.ts";
 import type { ChecklistProblem, ListedApplication, ListedEvent } from "../../../core/evaluate.ts";
 import {
@@ -98,7 +100,13 @@ export function DashboardPage() {
           />
         ))}
       </section>
-      <EventsSection events={evaluation.events} onChangeGoing={changeGoing} onSaved={show} />
+      <EventsSection
+        events={evaluation.events}
+        discovery={evaluation.eventDiscovery}
+        onChangeGoing={changeGoing}
+        onSaved={show}
+        onDiscovered={() => void update(getEvaluation)}
+      />
       <ConversationsSection
         conversations={evaluation.conversations}
         contacts={evaluation.contacts}

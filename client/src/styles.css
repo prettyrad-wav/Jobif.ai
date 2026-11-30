@@ -509,6 +509,25 @@ button.primary:disabled {
   margin: 0 0 8px;
 }
 
+.discovery {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.discovery p {
+  margin: 0;
+}
+
+/* Discovery is stale: a gentle nudge, not an error. */
+.discovery-stale {
+  background: #fff8e1;
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+
+.events {
 .events,
 .jobs {
   list-style: none;

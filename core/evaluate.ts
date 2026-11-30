@@ -11,6 +11,7 @@ import {
 import { applicationStatus, type Application, type ApplicationStatus, type JobLead } from "./applications.ts";
 import { BLIND_75, isBlind75Problem, neetCodeUrl } from "./blind75.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
+import { discoveryStatus, type DiscoveryStatus } from "./discovery.ts";
 import type { Contact } from "./contacts.ts";
 import type { Conversation } from "./conversations.ts";
 import { eventDate, googleCalendarUrl, isAttended, isDebriefPending, isPast, type Event } from "./events.ts";
@@ -61,6 +62,8 @@ export interface JobHuntState {
   jobLeads: JobLead[];
   /** The Achievements recorded as earned so far. */
   achievements: EarnedAchievement[];
+  /** When Event discovery last ran, as an ISO timestamp, or null if it never has. */
+  eventsLastDiscoveredAt: string | null;
   pushDays: PushDays;
 }
 
@@ -147,6 +150,8 @@ export interface Evaluation {
   events: ListedEvent[];
   /** Going Events whose date has passed and whose Event Debrief isn't filled in. The dashboard blocks until there are none. */
   pendingDebriefs: ListedEvent[];
+  /** When Event discovery last ran, and whether to remind the job seeker to run it again. */
+  eventDiscovery: DiscoveryStatus;
   /** Why the Project Track's Push-days couldn't be read, such as no linked repo, or null if they were. */
   pushDaysProblem: string | null;
   /** Every Contact, by name. */
@@ -276,6 +281,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     achievements,
     events,
     pendingDebriefs,
+    eventDiscovery: discoveryStatus(state.eventsLastDiscoveredAt, now),
     pushDaysProblem: state.pushDays.ok ? null : state.pushDays.problem,
     contacts,
     conversations,

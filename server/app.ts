@@ -6,12 +6,15 @@
 
 import { join } from "node:path";
 import express from "express";
+import { runAgent as runInstalledAgent } from "./agentRunner.ts";
+import { createDiscoveryRunner, type RunAgent } from "./discovery.ts";
 import { createGitHubPushDaysReader, type PushDaysReader } from "../github/pushDays.ts";
 import { applicationsRouter } from "./routes/applications.ts";
 import { commitmentsRouter } from "./routes/commitments.ts";
 import { contactsRouter } from "./routes/contacts.ts";
 import { conversationsRouter } from "./routes/conversations.ts";
 import { evaluationRouter } from "./routes/evaluation.ts";
+import { discoveryRouter } from "./routes/discovery.ts";
 import { eventsRouter } from "./routes/events.ts";
 import { interviewPrepRouter } from "./routes/interviewPrep.ts";
 import { jobLeadsRouter } from "./routes/jobLeads.ts";
@@ -24,6 +27,8 @@ export interface AppOptions {
   clientDir?: string;
   /** The clock. Tests pass a fixed one; the real server uses the current time. */
   now?: () => Date;
+  /** Runs the job seeker's agent for discovery. Tests pass a stand-in; the real server runs their installed CLI. */
+  runAgent?: RunAgent;
   /** Reads the Project Track's Push-days. Tests pass a fake; the real server reads them from GitHub. */
   readPushDays?: PushDaysReader;
 }
@@ -35,7 +40,7 @@ export interface AppOptions {
  */
 export function createApp(
   repoDir: string,
-  { clientDir, now = () => new Date(), readPushDays = createGitHubPushDaysReader() }: AppOptions = {},
+  { clientDir, now = () => new Date(), runAgent = runInstalledAgent, readPushDays = createGitHubPushDaysReader() }: AppOptions = {},
 ): express.Express {
   const app = express();
   app.use(express.json());
@@ -43,11 +48,13 @@ export function createApp(
   // `app.locals` is Express's place for app-wide values. Controllers read the repo folder from here.
   app.locals.repoDir = repoDir;
   app.locals.now = now;
+  app.locals.discovery = createDiscoveryRunner(repoDir, now, runAgent);
   app.locals.readPushDays = readPushDays;
 
   app.use("/api/evaluation", evaluationRouter);
   app.use("/api/commitments", commitmentsRouter);
   app.use("/api/events", eventsRouter);
+  app.use("/api/discovery", discoveryRouter);
   app.use("/api/applications", applicationsRouter);
   app.use("/api/job-leads", jobLeadsRouter);
   app.use("/api/contacts", contactsRouter);
