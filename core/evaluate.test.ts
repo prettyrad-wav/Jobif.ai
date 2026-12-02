@@ -37,6 +37,7 @@ function application(overrides: Partial<Application> = {}): Application {
     status: "applied",
     statusChangedOn: "2026-11-20",
     offerAccepted: false,
+    referralContactId: null,
     ...overrides,
   };
 }
@@ -986,6 +987,28 @@ describe("evaluate", () => {
       ]);
     });
 
+    it("shows each Application's Referral, and the Applications each Contact led to", () => {
+      const state = jobHunt({
+        contacts: [contact({ id: "ada" }), contact({ id: "grace", name: "Grace Hopper" })],
+        applications: [
+          application({ id: "acme", appliedOn: "2026-11-20", referralContactId: "ada" }),
+          application({ id: "globex", company: "Globex", appliedOn: "2026-11-24", referralContactId: "ada" }),
+          application({ id: "initech", company: "Initech", appliedOn: "2026-11-25" }),
+        ],
+      });
+
+      const { applications, contacts } = evaluate(state, now);
+      expect(applications.map((a) => [a.id, a.referral?.name ?? null])).toEqual([
+        ["initech", null],
+        ["globex", "Ada Lovelace"],
+        ["acme", "Ada Lovelace"],
+      ]);
+      expect(contacts.map((c) => [c.id, c.applicationsLedTo.map((a) => a.company)])).toEqual([
+        ["ada", ["Globex", "Acme"]],
+        ["grace", []],
+      ]);
+    });
+
     it("lists Conversations most recent first", () => {
       const state = jobHunt({
         conversations: [
@@ -1056,14 +1079,14 @@ describe("evaluate", () => {
       const achievements = evaluate(jobHunt(), new Date(now)).achievements;
       const trackOf = (id: string) => achievements.find((a) => a.id === id)?.track;
 
-      // First Push, 4 Milestone, 7 Networking, 9 Application, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
-      expect(achievements).toHaveLength(46);
+      // First Push, 4 Milestone, 7 Networking, 10 Application, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
+      expect(achievements).toHaveLength(47);
       expect(["firstPush", "mvpShipped", "firstRealUser", "rightOnTime", "comeback"].map(trackOf)).toEqual(Array(5).fill("project"));
       expect(["showedUp", "helloWorld", "inTheWild", "theyWroteBack", "regular5", "regular10", "regular25"].map(trackOf)).toEqual(
         Array(7).fill("networking"),
       );
-      const application = ["shotTaken", "volume10", "volume25", "volume50", "volume100", "callback", "thickSkin", "offer", "hired"];
-      expect(application.map(trackOf)).toEqual(Array(9).fill("application"));
+      const application = ["shotTaken", "volume10", "volume25", "volume50", "volume100", "warmIntro", "callback", "thickSkin", "offer", "hired"];
+      expect(application.map(trackOf)).toEqual(Array(10).fill("application"));
       expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "blind75"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
       expect(["onFire", "unstoppable", "habitFormed", "insured"].map(trackOf)).toEqual(Array(4).fill(null));
     });
@@ -1165,6 +1188,16 @@ describe("evaluate", () => {
             isNew: true,
           });
         }
+      });
+
+      it("earns Warm Intro for the first Application with a Referral", () => {
+        expect(achievement(jobHunt({ applications: applications(3) }), now, "warmIntro")).toMatchObject({
+          name: "Warm Intro",
+          track: "application",
+          earnedAt: null,
+        });
+        const referred = jobHunt({ contacts: [contact()], applications: [application({ referralContactId: "ada" })] });
+        expect(achievement(referred, now, "warmIntro").isNew).toBe(true);
       });
 
       it("earns Callback when an Application moves to Interviewing, or straight to an Offer", () => {

@@ -1,16 +1,18 @@
 import { useState } from "react";
-import type { Contact } from "../../../core/contacts.ts";
-import type { Evaluation } from "../../../core/evaluate.ts";
+import type { Evaluation, ListedContact } from "../../../core/evaluate.ts";
 import { ContactForm } from "./ContactForm.tsx";
 
-/** One Contact in the list: ways to reach them, where they met, notes, and whether they've reached out. */
+/**
+ * One Contact in the list: ways to reach them, where they met, notes, the Applications they led
+ * to, and whether they've reached out.
+ */
 export function ContactItem({
   contact,
   onChangeReachedOut,
   onDelete,
   onSaved,
 }: {
-  contact: Contact;
+  contact: ListedContact;
   onChangeReachedOut: (reachedOut: boolean) => void;
   onDelete: () => void;
   onSaved: (evaluation: Evaluation) => void;
@@ -26,7 +28,8 @@ export function ContactItem({
   }
 
   function confirmDelete() {
-    if (window.confirm(`Delete ${contact.name}? Conversations with them stay logged.`)) onDelete();
+    const referralWarning = contact.applicationsLedTo.length > 0 ? " The Applications they led to lose their Referral." : "";
+    if (window.confirm(`Delete ${contact.name}? Conversations with them stay logged.${referralWarning}`)) onDelete();
   }
 
   const ways = [
@@ -55,6 +58,9 @@ export function ContactItem({
         </span>
         {contact.whereMet && <span>Met at {contact.whereMet}</span>}
         {contact.notes && <span>{contact.notes}</span>}
+        {contact.applicationsLedTo.length > 0 && (
+          <span>Led to {contact.applicationsLedTo.map((a) => `${a.role} at ${a.company}`).join(", ")}</span>
+        )}
       </div>
       <span className="event-actions">
         <label>
