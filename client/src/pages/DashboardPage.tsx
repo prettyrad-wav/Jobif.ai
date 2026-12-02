@@ -1,7 +1,5 @@
 import type { JobLead, SetStatus } from "../../../core/applications.ts";
 import type { CommitmentChange } from "../../../core/commitments.ts";
-import type { ChecklistProblem, ListedEvent } from "../../../core/evaluate.ts";
-import { changeCommitment, checkOffProblem, getEvaluation, hitMilestone, rescheduleMilestone, setGoing, uncheckProblem } from "../api.ts";
 import type { Contact } from "../../../core/contacts.ts";
 import type { ChecklistProblem, ListedApplication, ListedEvent } from "../../../core/evaluate.ts";
 import {
@@ -9,12 +7,14 @@ import {
   changeCommitment,
   checkOffProblem,
   deleteContact,
+  getEvaluation,
   hitMilestone,
   rescheduleMilestone,
   setApplicationStatus,
   setGoing,
   setOfferAccepted,
   setReachedOut,
+  setReferral,
   uncheckProblem,
 } from "../api.ts";
 import { ApplicationsSection } from "../components/ApplicationsSection.tsx";
@@ -67,6 +67,10 @@ export function DashboardPage() {
 
   function changeOfferAccepted(application: ListedApplication, accepted: boolean) {
     void update(() => setOfferAccepted(application.id, accepted));
+  }
+
+  function changeReferral(application: ListedApplication, contactId: string | null) {
+    void update(() => setReferral(application.id, contactId));
   }
 
   const [pending] = evaluation.pendingDebriefs;
@@ -122,8 +126,10 @@ export function DashboardPage() {
       <JobLeadsSection jobLeads={evaluation.jobLeads} onApplied={applyTo} onSaved={show} />
       <ApplicationsSection
         applications={evaluation.applications}
+        contacts={evaluation.contacts}
         onSetStatus={changeStatus}
         onSetOfferAccepted={changeOfferAccepted}
+        onSetReferral={changeReferral}
       />
       <TrophyShelf achievements={evaluation.achievements} />
       <Blind75Checklist categories={evaluation.blind75.categories} onToggle={toggleProblem} />

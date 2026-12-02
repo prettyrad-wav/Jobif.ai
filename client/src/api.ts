@@ -89,6 +89,8 @@ export function getDiscoveryStatus(kind: DiscoveryKind): Promise<RunStatus> {
 /** Starts the job seeker's agent discovering `kind` in the background. Poll getDiscoveryStatus until it finishes. */
 export function startDiscovery(kind: DiscoveryKind): Promise<RunStatus> {
   return request("POST", `/api/discovery/${kind}`);
+}
+
 export function addContact(details: ContactInput): Promise<Evaluation> {
   return requestEvaluation("POST", "/api/contacts", details);
 }
@@ -120,6 +122,11 @@ export function logConversation(conversation: ConversationForm): Promise<Evaluat
 /** Sets an Application's status, which restarts its 30 days before No Response. */
 export function setApplicationStatus(applicationId: string, status: SetStatus): Promise<Evaluation> {
   return requestEvaluation("PUT", `/api/applications/${encodeURIComponent(applicationId)}/status`, { status });
+}
+
+/** Names the Contact who led to an Application as its Referral, or clears it with null. */
+export function setReferral(applicationId: string, contactId: string | null): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/applications/${encodeURIComponent(applicationId)}/referral`, { contactId });
 }
 
 /** Marks the Offer on an Application accepted, or takes that back. */

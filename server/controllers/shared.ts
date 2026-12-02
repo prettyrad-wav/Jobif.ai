@@ -22,6 +22,8 @@ export function nowOf(req: Request): Date {
 /** The headless discovery runs, set in `createApp`. */
 export function discoveryRunnerOf(req: Request): DiscoveryRunner {
   return req.app.locals.discovery;
+}
+
 /** Today's date in the job seeker's time zone, from settings.json. */
 export async function todayOf(req: Request): Promise<LocalDate> {
   const now = nowOf(req);
