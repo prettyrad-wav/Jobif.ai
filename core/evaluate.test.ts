@@ -16,6 +16,7 @@ function jobHunt(overrides: Partial<JobHuntState> = {}): JobHuntState {
     milestones: [],
     events: [],
     eventsLastDiscoveredAt: null,
+    jobsLastDiscoveredAt: null,
     contacts: [],
     conversations: [],
     applications: [],

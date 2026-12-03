@@ -64,6 +64,8 @@ export interface JobHuntState {
   achievements: EarnedAchievement[];
   /** When Event discovery last ran, as an ISO timestamp, or null if it never has. */
   eventsLastDiscoveredAt: string | null;
+  /** When Job Lead discovery last ran, as an ISO timestamp, or null if it never has. */
+  jobsLastDiscoveredAt: string | null;
   pushDays: PushDays;
 }
 
@@ -152,6 +154,8 @@ export interface Evaluation {
   pendingDebriefs: ListedEvent[];
   /** When Event discovery last ran, and whether to remind the job seeker to run it again. */
   eventDiscovery: DiscoveryStatus;
+  /** When Job Lead discovery last ran, and whether to remind the job seeker to run it again. */
+  jobDiscovery: DiscoveryStatus;
   /** Why the Project Track's Push-days couldn't be read, such as no linked repo, or null if they were. */
   pushDaysProblem: string | null;
   /** Every Contact, by name. */
@@ -282,6 +286,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     events,
     pendingDebriefs,
     eventDiscovery: discoveryStatus(state.eventsLastDiscoveredAt, now),
+    jobDiscovery: discoveryStatus(state.jobsLastDiscoveredAt, now),
     pushDaysProblem: state.pushDays.ok ? null : state.pushDays.problem,
     contacts,
     conversations,

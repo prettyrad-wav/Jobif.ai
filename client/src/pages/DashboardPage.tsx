@@ -1,7 +1,5 @@
 import type { JobLead, SetStatus } from "../../../core/applications.ts";
 import type { CommitmentChange } from "../../../core/commitments.ts";
-import type { ChecklistProblem, ListedEvent } from "../../../core/evaluate.ts";
-import { changeCommitment, checkOffProblem, getEvaluation, hitMilestone, rescheduleMilestone, setGoing, uncheckProblem } from "../api.ts";
 import type { Contact } from "../../../core/contacts.ts";
 import type { ChecklistProblem, ListedApplication, ListedEvent } from "../../../core/evaluate.ts";
 import {
@@ -9,6 +7,7 @@ import {
   changeCommitment,
   checkOffProblem,
   deleteContact,
+  getEvaluation,
   hitMilestone,
   rescheduleMilestone,
   setApplicationStatus,
@@ -119,7 +118,13 @@ export function DashboardPage() {
         onDelete={removeContact}
         onSaved={show}
       />
-      <JobLeadsSection jobLeads={evaluation.jobLeads} onApplied={applyTo} onSaved={show} />
+      <JobLeadsSection
+        jobLeads={evaluation.jobLeads}
+        discovery={evaluation.jobDiscovery}
+        onApplied={applyTo}
+        onSaved={show}
+        onDiscovered={() => void update(getEvaluation)}
+      />
       <ApplicationsSection
         applications={evaluation.applications}
         onSetStatus={changeStatus}

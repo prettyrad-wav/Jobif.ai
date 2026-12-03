@@ -1537,7 +1537,11 @@ describe("serving the dashboard", () => {
   });
 });
 
-describe("Event discovery", () => {
+// Each kind of discovery: its URL, its skill, the data file it records its last run in, and where the Evaluation reports it.
+describe.each([
+  { name: "Event", kind: "events", skill: "find-events", file: "events.json", evaluationKey: "eventDiscovery" },
+  { name: "Job Lead", kind: "jobs", skill: "find-jobs", file: "job-leads.json", evaluationKey: "jobDiscovery" },
+])("$name discovery", ({ name, kind, skill, file, evaluationKey }) => {
   let tempDir: string;
   let repoDir: string;
   let server: Server;
@@ -1571,11 +1575,11 @@ describe("Event discovery", () => {
   }
 
   async function startRun() {
-    return fetch(`${baseUrl}/api/discovery/events`, { method: "POST" });
+    return fetch(`${baseUrl}/api/discovery/${kind}`, { method: "POST" });
   }
 
   async function runStatus() {
-    return (await fetch(`${baseUrl}/api/discovery/events`)).json();
+    return (await fetch(`${baseUrl}/api/discovery/${kind}`)).json();
   }
 
   /** Waits until the server has started the agent: it checks the location first. */
@@ -1593,25 +1597,25 @@ describe("Event discovery", () => {
     }
   }
 
-  it("reminds the job seeker to find Events when discovery has never run", async () => {
-    expect((await evaluation()).eventDiscovery).toEqual({ lastRunAt: null, isStale: true });
+  it(`reminds the job seeker to find ${name}s when discovery has never run`, async () => {
+    expect((await evaluation())[evaluationKey]).toEqual({ lastRunAt: null, isStale: true });
     expect(await runStatus()).toEqual({ state: "idle" });
   });
 
-  it("runs the agent with /find-events in the job-hunt repo, and records when it last ran", async () => {
+  it(`runs the agent with /${skill} in the job-hunt repo, and records when it last ran`, async () => {
     const response = await startRun();
 
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual({ state: "running", startedAt: "2026-11-25T12:00:00.000Z" });
     const run = await agentStarted();
     expect(run.options.cwd).toBe(repoDir);
-    expect(run.options.prompt).toContain("find-events");
+    expect(run.options.prompt).toContain(skill);
 
     now = new Date("2026-11-25T12:03:00Z");
     run.finish({ ok: true, cli: "claude" });
 
     expect(await finishedStatus()).toEqual({ state: "succeeded", finishedAt: "2026-11-25T12:03:00.000Z" });
-    expect((await evaluation()).eventDiscovery).toEqual({ lastRunAt: "2026-11-25T12:03:00.000Z", isStale: false });
+    expect((await evaluation())[evaluationKey]).toEqual({ lastRunAt: "2026-11-25T12:03:00.000Z", isStale: false });
   });
 
   it("shows the agent's error when a run fails, leaving when discovery last ran alone", async () => {
@@ -1623,7 +1627,7 @@ describe("Event discovery", () => {
       finishedAt: "2026-11-25T12:00:00.000Z",
       error: "Claude Code isn't logged in. Run `claude` once in a terminal and log in, then try again.",
     });
-    expect((await evaluation()).eventDiscovery.lastRunAt).toBeNull();
+    expect((await evaluation())[evaluationKey].lastRunAt).toBeNull();
   });
 
   it("asks for a location instead of running the agent when none is saved", async () => {
@@ -1635,7 +1639,7 @@ describe("Event discovery", () => {
 
     expect(await finishedStatus()).toMatchObject({ state: "failed", error: expect.stringMatching(/^Set your location/) });
     expect(runs).toHaveLength(0);
-    expect((await evaluation()).eventDiscovery.lastRunAt).toBeNull();
+    expect((await evaluation())[evaluationKey].lastRunAt).toBeNull();
   });
 
   it("doesn't start a second run while one is running", async () => {
@@ -1648,11 +1652,11 @@ describe("Event discovery", () => {
     expect(runs).toHaveLength(1);
   });
 
-  it("shows when the /find-events slash command last ran, from events.json", async () => {
-    const path = join(repoDir, "data", "events.json");
-    const file = JSON.parse(await readFile(path, "utf8"));
-    await writeFile(path, JSON.stringify({ ...file, lastDiscoveredAt: "2026-11-10T09:00:00Z" }));
+  it(`shows when the /${skill} slash command last ran, from ${file}`, async () => {
+    const path = join(repoDir, "data", file);
+    const contents = JSON.parse(await readFile(path, "utf8"));
+    await writeFile(path, JSON.stringify({ ...contents, lastDiscoveredAt: "2026-11-10T09:00:00Z" }));
 
-    expect((await evaluation()).eventDiscovery).toEqual({ lastRunAt: "2026-11-10T09:00:00Z", isStale: true });
+    expect((await evaluation())[evaluationKey]).toEqual({ lastRunAt: "2026-11-10T09:00:00Z", isStale: true });
   });
 });

@@ -89,6 +89,8 @@ export function getDiscoveryStatus(kind: DiscoveryKind): Promise<RunStatus> {
 /** Starts the job seeker's agent discovering `kind` in the background. Poll getDiscoveryStatus until it finishes. */
 export function startDiscovery(kind: DiscoveryKind): Promise<RunStatus> {
   return request("POST", `/api/discovery/${kind}`);
+}
+
 export function addContact(details: ContactInput): Promise<Evaluation> {
   return requestEvaluation("POST", "/api/contacts", details);
 }
