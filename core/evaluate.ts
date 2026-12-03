@@ -133,6 +133,14 @@ export interface ListedEvent extends Event {
 /** An Application as the dashboard shows it, with its status worked out for today. */
 export interface ListedApplication extends Omit<Application, "status"> {
   status: ApplicationStatus;
+  /** The Contact who led to it, or null if no one did. */
+  referral: Pick<Contact, "id" | "name"> | null;
+}
+
+/** A Contact as the dashboard lists it, with the Applications they were the Referral for. */
+export interface ListedContact extends Contact {
+  /** Most recently applied first. */
+  applicationsLedTo: Pick<Application, "id" | "company" | "role">[];
 }
 
 export interface Evaluation {
@@ -159,7 +167,7 @@ export interface Evaluation {
   /** Why the Project Track's Push-days couldn't be read, such as no linked repo, or null if they were. */
   pushDaysProblem: string | null;
   /** Every Contact, by name. */
-  contacts: Contact[];
+  contacts: ListedContact[];
   /** Every Conversation, most recent first. */
   conversations: Conversation[];
   /** Every Application, most recently applied first. */
@@ -267,14 +275,30 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       contactsMet: state.contacts.filter((c) => c.eventId === e.id),
     }));
   const pendingDebriefs = events.filter((e) => isDebriefPending(e, today));
-  // `sensitivity: "base"` compares letters without caring about case or accents.
-  const contacts = [...state.contacts].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const conversations = [...state.conversations].sort((a, b) => b.date.localeCompare(a.date));
 
+  const contactsById = new Map(state.contacts.map((c) => [c.id, c]));
   // Copied before sorting, like the Events. LocalDates sort in date order; `b` before `a` puts the newest first.
   const applications = [...state.applications]
     .sort((a, b) => b.appliedOn.localeCompare(a.appliedOn))
-    .map((a) => ({ ...a, status: applicationStatus(a, today) }));
+    .map((a) => {
+      const referralContact = a.referralContactId === null ? undefined : contactsById.get(a.referralContactId);
+      return {
+        ...a,
+        status: applicationStatus(a, today),
+        referral: referralContact ? { id: referralContact.id, name: referralContact.name } : null,
+      };
+    });
+
+  // `sensitivity: "base"` compares letters without caring about case or accents.
+  const contacts = [...state.contacts]
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+    .map((c) => ({
+      ...c,
+      applicationsLedTo: applications
+        .filter((a) => a.referralContactId === c.id)
+        .map(({ id, company, role }) => ({ id, company, role })),
+    }));
 
   return {
     onboarded: state.settings.onboardedAt !== null,

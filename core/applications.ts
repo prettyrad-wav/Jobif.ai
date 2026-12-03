@@ -31,6 +31,8 @@ export interface Application {
   statusChangedOn: LocalDate;
   /** Whether the job seeker accepted the Offer. Only an Application at Offer can be accepted. */
   offerAccepted: boolean;
+  /** The id of the Contact who led to it, its Referral, or null if no one did. */
+  referralContactId: string | null;
 }
 
 /** One entry in job-leads.json: a job the job seeker hasn't applied to yet. */
@@ -66,7 +68,7 @@ export function withStatus(application: Application, status: SetStatus, today: L
 /** The Application a Job Lead becomes when the job seeker applies to it on `today`: Applied, as of today. */
 export function applicationFromJobLead(lead: JobLead, id: string, today: LocalDate): Application {
   const { company, role, url } = lead;
-  return { id, company, role, url, appliedOn: today, status: "applied", statusChangedOn: today, offerAccepted: false };
+  return { id, company, role, url, appliedOn: today, status: "applied", statusChangedOn: today, offerAccepted: false, referralContactId: null };
 }
 
 /** The statuses the job seeker can pick, in the order an Application usually moves through them. */
@@ -85,6 +87,17 @@ export function isSetStatus(value: unknown): value is SetStatus {
 export function offerAcceptedError(application: Application, accepted: unknown): string | null {
   if (typeof accepted !== "boolean") return "Say whether you accepted the Offer with true or false.";
   if (application.status !== "offer") return "Only an Application at Offer can be accepted.";
+  return null;
+}
+
+/**
+ * Why `contactId` can't be an Application's Referral, or null if it can. Null clears the Referral.
+ * @param contactId from the request body: untrusted JSON
+ */
+export function referralError(contactId: unknown, contacts: readonly { id: string }[]): string | null {
+  if (contactId === null) return null;
+  if (typeof contactId !== "string") return "Choose a Contact as the Referral, or none.";
+  if (!contacts.some((c) => c.id === contactId)) return "There's no such Contact. They may have been removed.";
   return null;
 }
 

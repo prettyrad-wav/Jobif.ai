@@ -124,6 +124,11 @@ export function setApplicationStatus(applicationId: string, status: SetStatus): 
   return requestEvaluation("PUT", `/api/applications/${encodeURIComponent(applicationId)}/status`, { status });
 }
 
+/** Names the Contact who led to an Application as its Referral, or clears it with null. */
+export function setReferral(applicationId: string, contactId: string | null): Promise<Evaluation> {
+  return requestEvaluation("PUT", `/api/applications/${encodeURIComponent(applicationId)}/referral`, { contactId });
+}
+
 /** Marks the Offer on an Application accepted, or takes that back. */
 export function setOfferAccepted(applicationId: string, accepted: boolean): Promise<Evaluation> {
   return requestEvaluation("PUT", `/api/applications/${encodeURIComponent(applicationId)}/offer-accepted`, { accepted });

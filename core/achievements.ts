@@ -159,6 +159,13 @@ const ACHIEVEMENTS: readonly Achievement[] = [
   volumeAchievement(50),
   volumeAchievement(100),
   {
+    id: "warmIntro",
+    name: "Warm Intro",
+    description: "Send an Application with a Referral: a Contact who led you to it.",
+    track: "application",
+    isEarned: (facts) => facts.applications.some((a) => a.referralContactId !== null),
+  },
+  {
     id: "callback",
     name: "Callback",
     description: "Get an Application to Interviewing.",

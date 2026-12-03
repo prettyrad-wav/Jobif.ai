@@ -74,7 +74,7 @@ describe("server", () => {
 
     expect(response.status).toBe(200);
     const file = await readDataFile("interview-prep.json");
-    expect(file.schemaVersion).toBe(2);
+    expect(file.schemaVersion).toBe(3);
     expect(file.solvedProblems).toEqual([{ slug: "two-integer-sum", solvedAt: "2026-11-25T12:00:00.000Z" }]);
 
     // The response is the fresh evaluation, so the dashboard can redraw straight away.
@@ -128,7 +128,7 @@ describe("server", () => {
 
       expect(await firstSolve(checkOff)).toMatchObject({ earnedAt: "2026-11-25T12:00:00.000Z", isNew: true });
       expect(await readDataFile("achievements.json")).toEqual({
-        schemaVersion: 2,
+        schemaVersion: 3,
         achievements: [{ id: "firstSolve", earnedAt: "2026-11-25T12:00:00.000Z" }],
       });
 
@@ -164,7 +164,7 @@ describe("server", () => {
       const response = await fetch(`${baseUrl}/api/evaluation`);
 
       expect(response.status).toBe(200);
-      expect(await readDataFile("achievements.json")).toEqual({ schemaVersion: 2, achievements: [] });
+      expect(await readDataFile("achievements.json")).toEqual({ schemaVersion: 3, achievements: [] });
     });
   });
 
@@ -656,7 +656,7 @@ describe("server", () => {
         },
       ]);
       const evaluation = await response.json();
-      expect(evaluation.contacts).toEqual(contacts);
+      expect(evaluation.contacts).toEqual([{ ...contacts[0], applicationsLedTo: [] }]);
       expect(evaluation.achievements.find((a: { id: string }) => a.id === "helloWorld")).toMatchObject({ isNew: true });
     });
 
@@ -785,6 +785,19 @@ describe("server", () => {
       expect((await readDataFile("conversations.json")).conversations[0]).toMatchObject({ who: "Ada Lovelace", contactId: null });
     });
 
+    it("deletes a Contact, clearing the Referral of any Application they led to", async () => {
+      const id = await addContact();
+      await send("POST", "/api/job-leads", { company: "Acme", role: "Junior Developer" });
+      const [lead] = (await readDataFile("job-leads.json")).jobLeads;
+      await send("POST", `/api/job-leads/${lead.id}/apply`);
+      const [application] = (await readDataFile("applications.json")).applications;
+      await send("PUT", `/api/applications/${application.id}/referral`, { contactId: id });
+
+      await send("DELETE", `/api/contacts/${id}`);
+
+      expect((await readDataFile("applications.json")).applications[0].referralContactId).toBeNull();
+    });
+
     it("can't change or delete a Contact that doesn't exist", async () => {
       expect((await send("PUT", "/api/contacts/no-such-contact", ada)).status).toBe(404);
       expect((await send("PUT", "/api/contacts/no-such-contact/reached-out", { reachedOut: true })).status).toBe(404);
@@ -908,14 +921,14 @@ describe("server", () => {
 
       expect(response.status).toBe(200);
       expect(await readDataFile("settings.json")).toEqual({
-        schemaVersion: 2,
+        schemaVersion: 3,
         timeZone: "UTC",
         onboardedAt: "2026-11-25T12:00:00.000Z",
         projectRepo: { owner: "prettyrad-wav", name: "fair-schedule" },
         location: { place: "Tampa, FL", searchRadiusMiles: 25, remotePreference: "any" },
       });
       expect(await readDataFile("milestones.json")).toEqual({
-        schemaVersion: 2,
+        schemaVersion: 3,
         milestones: [
           { kind: "mvp", targetDate: "2099-01-31" },
           { kind: "firstUser", targetDate: "2099-03-15" },
@@ -929,7 +942,7 @@ describe("server", () => {
         { track: "application", target: 7, period: "week", startsOn: "2026-11-23" },
         { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
       ];
-      expect(await readDataFile("commitments.json")).toEqual({ schemaVersion: 2, commitments });
+      expect(await readDataFile("commitments.json")).toEqual({ schemaVersion: 3, commitments });
 
       // The token stays out of data/, which gets pushed to GitHub, and goes in the git-ignored .env.
       expect(await readFile(join(repoDir, ".env"), "utf8")).toBe("GITHUB_TOKEN=github_pat_abc123\n");
@@ -1346,6 +1359,7 @@ describe("server", () => {
         status: "applied",
         statusChangedOn: "2026-11-25",
         offerAccepted: false,
+        referralContactId: null,
       });
       const body = await response.json();
       expect(body.jobLeads).toEqual([]);
@@ -1414,6 +1428,45 @@ describe("server", () => {
       expect(hired.isNew).toBe(true);
     });
 
+    it("names a Contact as an Application's Referral, earning Warm Intro", async () => {
+      const id = await applyToAcme();
+      await send("POST", "/api/contacts", { name: "Ada Lovelace", email: "ada@example.com" });
+      const [ada] = (await readDataFile("contacts.json")).contacts;
+
+      const response = await send("PUT", `/api/applications/${id}/referral`, { contactId: ada.id });
+
+      expect(response.status).toBe(200);
+      expect((await onlyApplication()).referralContactId).toBe(ada.id);
+      const body = await response.json();
+      expect(body.applications[0].referral).toEqual({ id: ada.id, name: "Ada Lovelace" });
+      expect(body.contacts[0].applicationsLedTo).toEqual([{ id, company: "Acme", role: "Junior Developer" }]);
+      expect(body.achievements.find((a: { id: string }) => a.id === "warmIntro").isNew).toBe(true);
+    });
+
+    it("replaces an Application's Referral with another Contact, or clears it", async () => {
+      const id = await applyToAcme();
+      await send("POST", "/api/contacts", { name: "Ada Lovelace", email: "ada@example.com" });
+      await send("POST", "/api/contacts", { name: "Grace Hopper", email: "grace@example.com" });
+      const [ada, grace] = (await readDataFile("contacts.json")).contacts;
+      await send("PUT", `/api/applications/${id}/referral`, { contactId: ada.id });
+
+      await send("PUT", `/api/applications/${id}/referral`, { contactId: grace.id });
+      expect((await onlyApplication()).referralContactId).toBe(grace.id);
+
+      const cleared = await send("PUT", `/api/applications/${id}/referral`, { contactId: null });
+      expect(cleared.status).toBe(200);
+      expect((await onlyApplication()).referralContactId).toBeNull();
+    });
+
+    it("rejects a Referral who isn't one of the Contacts", async () => {
+      const id = await applyToAcme();
+
+      const response = await send("PUT", `/api/applications/${id}/referral`, { contactId: "nobody" });
+
+      expect(response.status).toBe(400);
+      expect((await onlyApplication()).referralContactId).toBeNull();
+    });
+
     it("rejects a status that isn't one the job seeker can set, including No Response", async () => {
       const id = await applyToAcme();
 
@@ -1457,15 +1510,37 @@ describe("server", () => {
 
       // The upgrade is saved, so the Commitment keeps the same start date from now on.
       expect(await readDataFile("commitments.json")).toEqual({
-        schemaVersion: 2,
+        schemaVersion: 3,
         commitments: [{ track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" }],
       });
       // Files whose contents didn't change shape only get the new schemaVersion.
       expect(await readDataFile("interview-prep.json")).toEqual({
-        schemaVersion: 2,
+        schemaVersion: 3,
         solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-24T09:00:00.000Z" }],
       });
-      expect(await readDataFile("milestones.json")).toEqual({ schemaVersion: 2, milestones: [] });
+      expect(await readDataFile("milestones.json")).toEqual({ schemaVersion: 3, milestones: [] });
+    });
+
+    it("upgrades schemaVersion 2, giving each Application no Referral", async () => {
+      const saved = {
+        id: "acme",
+        company: "Acme",
+        role: "Junior Developer",
+        url: null,
+        appliedOn: "2026-11-20",
+        status: "applied",
+        statusChangedOn: "2026-11-20",
+        offerAccepted: false,
+      };
+      await writeOldDataFile("applications.json", { schemaVersion: 2, applications: [saved] });
+
+      const response = await fetch(`${baseUrl}/api/evaluation`);
+
+      expect(response.status).toBe(200);
+      expect(await readDataFile("applications.json")).toEqual({
+        schemaVersion: 3,
+        applications: [{ ...saved, referralContactId: null }],
+      });
     });
 
     it("upgrades once, even when requests arrive at the same time", async () => {

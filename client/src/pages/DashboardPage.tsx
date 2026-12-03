@@ -14,6 +14,7 @@ import {
   setGoing,
   setOfferAccepted,
   setReachedOut,
+  setReferral,
   uncheckProblem,
 } from "../api.ts";
 import { ApplicationsSection } from "../components/ApplicationsSection.tsx";
@@ -66,6 +67,10 @@ export function DashboardPage() {
 
   function changeOfferAccepted(application: ListedApplication, accepted: boolean) {
     void update(() => setOfferAccepted(application.id, accepted));
+  }
+
+  function changeReferral(application: ListedApplication, contactId: string | null) {
+    void update(() => setReferral(application.id, contactId));
   }
 
   const [pending] = evaluation.pendingDebriefs;
@@ -127,8 +132,10 @@ export function DashboardPage() {
       />
       <ApplicationsSection
         applications={evaluation.applications}
+        contacts={evaluation.contacts}
         onSetStatus={changeStatus}
         onSetOfferAccepted={changeOfferAccepted}
+        onSetReferral={changeReferral}
       />
       <TrophyShelf achievements={evaluation.achievements} />
       <Blind75Checklist categories={evaluation.blind75.categories} onToggle={toggleProblem} />
