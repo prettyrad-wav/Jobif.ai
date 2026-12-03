@@ -35,7 +35,7 @@ Everything lives in JSON files in \`data/\`. The Jobif.ai dashboard reads and wr
 | \`milestones.json\` | \`milestones\`: \`{ kind, targetDate, reschedules, hitOn }\`. Change these on the dashboard, not here. |
 | \`events.json\` | \`events\`: in-person tech networking Events (see below), and \`lastDiscoveredAt\`, when Events were last searched for. |
 | \`job-leads.json\` | \`jobLeads\`: jobs I haven't applied to yet (see below), and \`lastDiscoveredAt\`, when Job Leads were last searched for. |
-| \`applications.json\` | \`applications\`: jobs I've applied to, \`{ id, company, role, url, appliedOn, status, statusChangedOn, offerAccepted }\`. Change these on the dashboard, not here. |
+| \`applications.json\` | \`applications\`: jobs I've applied to, \`{ id, company, role, url, appliedOn, status, statusChangedOn, offerAccepted, referralContactId }\`, where \`referralContactId\` is the id of the Contact who referred me, or null. Change these on the dashboard, not here. |
 | \`interview-prep.json\` | \`solvedProblems\`: Blind 75 problems checked off, \`{ slug, solvedAt }\`. |
 | \`achievements.json\` | \`achievements\`: Achievements earned, \`{ id, earnedAt }\`. Only jobif writes these. |
 | \`contacts.json\`, \`conversations.json\` | The people I've met and talked to. Change these on the dashboard, not here. |
