@@ -123,7 +123,13 @@ export function DashboardPage() {
         onDelete={removeContact}
         onSaved={show}
       />
-      <JobLeadsSection jobLeads={evaluation.jobLeads} onApplied={applyTo} onSaved={show} />
+      <JobLeadsSection
+        jobLeads={evaluation.jobLeads}
+        discovery={evaluation.jobDiscovery}
+        onApplied={applyTo}
+        onSaved={show}
+        onDiscovered={() => void update(getEvaluation)}
+      />
       <ApplicationsSection
         applications={evaluation.applications}
         contacts={evaluation.contacts}

@@ -130,8 +130,9 @@ export async function readJobHuntState(dir: string, now: Date): Promise<Omit<Job
     applications: files["applications.json"].applications,
     jobLeads: files["job-leads.json"].jobLeads,
     achievements: files["achievements.json"].achievements,
-    // Older events.json files lack it, which just means discovery hasn't run yet.
+    // Older files lack these, which just means discovery hasn't run yet.
     eventsLastDiscoveredAt: files["events.json"].lastDiscoveredAt ?? null,
+    jobsLastDiscoveredAt: files["job-leads.json"].lastDiscoveredAt ?? null,
   };
 }
 
@@ -292,6 +293,11 @@ export async function addEvent(dir: string, newEvent: NewEvent): Promise<void> {
  */
 export async function recordEventDiscovery(dir: string, at: Date): Promise<void> {
   await updateDataFile(dir, "events.json", (file) => ({ ...file, lastDiscoveredAt: at.toISOString() }));
+}
+
+/** Records that Job Lead discovery ran at `at`, the same way recordEventDiscovery does for Events. */
+export async function recordJobDiscovery(dir: string, at: Date): Promise<void> {
+  await updateDataFile(dir, "job-leads.json", (file) => ({ ...file, lastDiscoveredAt: at.toISOString() }));
 }
 
 /** Saves whether the job seeker is going to the Event with `id`. */
