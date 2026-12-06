@@ -25,6 +25,7 @@ import { EventDebriefForm } from "../components/EventDebriefForm.tsx";
 import { EventsSection } from "../components/EventsSection.tsx";
 import { JobLeadsSection } from "../components/JobLeadsSection.tsx";
 import { MilestoneList } from "../components/MilestoneList.tsx";
+import { ThisWeekPanel } from "../components/ThisWeekPanel.tsx";
 import { TrackCard } from "../components/TrackCard.tsx";
 import { TrophyShelf } from "../components/TrophyShelf.tsx";
 import { useJobHunt } from "../hooks/useJobHunt.ts";
@@ -88,6 +89,7 @@ export function DashboardPage() {
 
   return (
     <>
+      <ThisWeekPanel nudges={evaluation.nudges} />
       <MilestoneList
         milestones={evaluation.milestones}
         today={evaluation.today}

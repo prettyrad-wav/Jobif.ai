@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-// `jobif init <dir>` creates a job-hunt repo; `jobif` (run inside one) opens the dashboard.
+// `jobif init <dir>` creates a job-hunt repo; `jobif` (run inside one) opens the dashboard;
+// `jobif nudge` is what the daily Nudge task runs.
 
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import open from "open";
 import { createApp } from "../server/app.ts";
 import { updateAgentFiles } from "../template/agentFiles.ts";
+import { nudge } from "./nudge.ts";
+import { installNudgeTask, isMac } from "./nudgeTask.ts";
 import { createJobHuntRepo, isJobHuntRepo, JobHuntRepoExistsError } from "../template/jobHuntRepo.ts";
 
 const PORT = 4321;
@@ -30,6 +33,7 @@ async function init(dir: string | undefined): Promise<void> {
   }
 
   console.log(`Created your job-hunt repo in ${repoDir}`);
+  await setUpNudges(repoDir);
   console.log(`Next: cd ${dir} && npx jobif`);
 }
 
@@ -40,6 +44,8 @@ async function start(): Promise<void> {
   }
   // A newer jobif may ship newer skills, such as /find-events, for the agent and the dashboard's buttons.
   await updateAgentFiles(repoDir);
+  // Job-hunt repos made before Nudges existed get them too, and a newer jobif updates the task.
+  await setUpNudges(repoDir);
 
   // The built dashboard is next to this file's folder: dist/cli/ and dist/client/
   const clientDir = join(import.meta.dirname, "../client");
@@ -56,6 +62,19 @@ async function start(): Promise<void> {
   });
 }
 
+/** Installs the daily Nudge task. A failure is reported but never stops jobif from working. */
+async function setUpNudges(repoDir: string): Promise<void> {
+  if (!isMac) {
+    console.warn("Nudge notifications need macOS, so this computer won't get them.");
+    return;
+  }
+  try {
+    await installNudgeTask(repoDir);
+  } catch (error) {
+    console.warn(`Couldn't set up the daily Nudge notifications: ${(error as Error).message}`);
+  }
+}
+
 // `never` tells TypeScript this function doesn't return, so code after `fail(...)` knows it was skipped.
 function fail(message: string): never {
   console.error(message);
@@ -65,8 +84,13 @@ function fail(message: string): never {
 const [command, ...args] = process.argv.slice(2);
 if (command === "init") {
   await init(args[0]);
+} else if (command === "nudge") {
+  if (!isJobHuntRepo(process.cwd())) {
+    fail("`jobif nudge` runs inside a job-hunt repo.");
+  }
+  await nudge(process.cwd());
 } else if (command === undefined) {
   await start();
 } else {
-  fail(`Unknown command "${command}". Use \`jobif init <dir>\` or just \`jobif\`.`);
+  fail(`Unknown command "${command}". Use \`jobif init <dir>\`, \`jobif nudge\` or just \`jobif\`.`);
 }

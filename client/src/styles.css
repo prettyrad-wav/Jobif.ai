@@ -693,3 +693,29 @@ button.primary:disabled {
 .job.rejected .job-details strong {
   color: #777;
 }
+
+.this-week {
+  background: #fff8e8;
+  border: 2px solid #ffb020;
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 24px;
+}
+
+.this-week h2 {
+  margin: 0 0 8px;
+}
+
+.nudge + .nudge {
+  border-top: 1px solid #ffe0a0;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+.nudge p {
+  margin: 4px 0;
+}
+
+.nudge-item {
+  padding-left: 12px;
+}

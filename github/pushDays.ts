@@ -2,8 +2,10 @@
 // translation from commits to dates, so it isn't covered by automated tests; it's checked by hand
 // against a real repo. Every game rule about Push-days lives in core, which gets the dates from here.
 
+import type { PushDays } from "../core/evaluate.ts";
 import { localDate, type LocalDate } from "../core/period.ts";
 import type { RepoRef } from "../core/onboarding.ts";
+import type { PushDaysQuery } from "../core/pushDays.ts";
 
 /** What the adapter needs to read Push-days. */
 export interface PushDaysRequest {
@@ -21,6 +23,26 @@ export type PushDaysReader = (request: PushDaysRequest) => Promise<LocalDate[]>;
 
 /** Why Push-days couldn't be read, written for the job seeker to read on the dashboard. */
 export class PushDaysError extends Error {}
+
+/**
+ * The Push-days core asked for in `query`, read with `read`. A failure the job seeker can fix
+ * comes back as a problem to show them; anything else is a bug, so it's thrown.
+ */
+export async function pushDaysFor(
+  query: PushDaysQuery,
+  read: PushDaysReader,
+  token: string | null,
+  timeZone: string,
+): Promise<PushDays> {
+  if (!query.ask) return query.pushDays;
+  try {
+    const dates = await read({ repo: query.repo, token, timeZone, since: query.since });
+    return { ok: true, dates };
+  } catch (error) {
+    if (error instanceof PushDaysError) return { ok: false, problem: error.message };
+    throw error;
+  }
+}
 
 const API = "https://api.github.com";
 

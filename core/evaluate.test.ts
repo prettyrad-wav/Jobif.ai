@@ -1279,4 +1279,186 @@ describe("evaluate", () => {
       });
     });
   });
+
+  describe("Nudges", () => {
+    // The week of Monday 30 November to Sunday 6 December 2026.
+    const applyFourAWeek = { track: "application" as const, target: 4, period: "week" as const, startsOn: "2026-11-23" };
+
+    /** Applications sent on each of `dates`. */
+    function appliedOn(...dates: string[]): Application[] {
+      return dates.map((date, i) => application({ id: `app-${i}`, appliedOn: date, statusChangedOn: date }));
+    }
+
+    function nudgesOn(state: JobHuntState, instant: string) {
+      return evaluate(state, new Date(instant)).nudges;
+    }
+
+    describe("behind pace", () => {
+      it("nudges when a Commitment is behind pace mid-Period", () => {
+        // Thursday: three days of the week are over, and 4 a week is about 1.7 by now.
+        const nudges = nudgesOn(jobHunt({ commitments: [applyFourAWeek] }), "2026-12-03T12:00:00Z");
+
+        expect(nudges).toEqual([expect.objectContaining({ kind: "behindPace", track: "application" })]);
+      });
+
+      it("says how far along the Commitment is and how many days are left", () => {
+        const state = jobHunt({ commitments: [applyFourAWeek], applications: appliedOn("2026-12-01") });
+
+        // Friday, with Friday, Saturday and Sunday still to go.
+        const [nudge] = nudgesOn(state, "2026-12-04T12:00:00Z");
+
+        expect(nudge.message).toContain("1 of 4 applications");
+        expect(nudge.message).toContain("3 days left");
+      });
+
+      it("doesn't nudge while the Commitment is on pace", () => {
+        const state = jobHunt({ commitments: [applyFourAWeek], applications: appliedOn("2026-12-01", "2026-12-02") });
+
+        expect(nudgesOn(state, "2026-12-04T12:00:00Z")).toEqual([]);
+      });
+
+      it("doesn't count today against the job seeker", () => {
+        // Monday: nothing is expected before the week's first day is over.
+        const nudges = nudgesOn(jobHunt({ commitments: [applyFourAWeek] }), "2026-11-30T23:00:00Z");
+
+        expect(nudges.filter((n) => n.kind === "behindPace")).toEqual([]);
+      });
+
+      it("doesn't nudge once the Commitment is met", () => {
+        const state = jobHunt({
+          commitments: [applyFourAWeek],
+          applications: appliedOn("2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30"),
+        });
+
+        expect(nudgesOn(state, "2026-12-06T12:00:00Z")).toEqual([]);
+      });
+    });
+
+    describe("halfway check-in", () => {
+      // December 2026 has 31 days, so its halfway point is 16 December.
+      const networkFourAMonth = { track: "networking" as const, target: 4, period: "month" as const, startsOn: "2026-11-01" };
+
+      /** Conversations had on each of `dates`. */
+      function talkedOn(...dates: string[]): Conversation[] {
+        return dates.map((date, i) => conversation({ id: `chat-${i}`, date }));
+      }
+
+      it("checks in halfway through a monthly Commitment that's on track", () => {
+        const state = jobHunt({ commitments: [networkFourAMonth], conversations: talkedOn("2026-12-03", "2026-12-10") });
+
+        const nudges = nudgesOn(state, "2026-12-16T12:00:00Z");
+
+        expect(nudges).toEqual([expect.objectContaining({ kind: "halfway", track: "networking" })]);
+        expect(nudges[0].message).toContain("2 of 4 Events or Conversations");
+      });
+
+      it("checks in halfway instead of a behind-pace Nudge when it's behind", () => {
+        const nudges = nudgesOn(jobHunt({ commitments: [networkFourAMonth] }), "2026-12-16T12:00:00Z");
+
+        expect(nudges).toEqual([expect.objectContaining({ kind: "halfway", track: "networking" })]);
+        expect(nudges[0].message).toContain("0 of 4 Events or Conversations");
+      });
+
+      it("checks in only on the halfway day", () => {
+        const state = jobHunt({ commitments: [networkFourAMonth], conversations: talkedOn("2026-12-03", "2026-12-10") });
+
+        expect(nudgesOn(state, "2026-12-15T12:00:00Z")).toEqual([]);
+        expect(nudgesOn(state, "2026-12-17T12:00:00Z")).toEqual([]);
+      });
+
+      it("finds the halfway day of a short month", () => {
+        // February 2027 has 28 days, so its halfway point is the 15th.
+        const nudges = nudgesOn(jobHunt({ commitments: [networkFourAMonth] }), "2027-02-15T12:00:00Z");
+
+        expect(nudges).toContainEqual(expect.objectContaining({ kind: "halfway", track: "networking" }));
+      });
+
+      it("doesn't check in halfway through a weekly Commitment", () => {
+        const state = jobHunt({ commitments: [applyFourAWeek], applications: appliedOn("2026-11-30", "2026-12-01") });
+
+        // Thursday is the middle of the week, and 2 of 4 is on pace.
+        expect(nudgesOn(state, "2026-12-03T12:00:00Z")).toEqual([]);
+      });
+    });
+
+    describe("Monday summary", () => {
+      // Monday 30 November 2026 sums up the week of 23 to 29 November.
+      const monday = "2026-11-30T12:00:00Z";
+      const solveTwoAWeek = { track: "interviewPrep" as const, target: 2, period: "week" as const, startsOn: "2026-11-23" };
+
+      function summaryOn(state: JobHuntState, instant: string) {
+        return nudgesOn(state, instant).find((n) => n.kind === "weeklySummary");
+      }
+
+      it("sums up the past week every Monday, Track by Track", () => {
+        const state = jobHunt({
+          commitments: [applyFourAWeek, solveTwoAWeek],
+          applications: appliedOn("2026-11-23", "2026-11-25", "2026-11-29"),
+          solvedProblems: [
+            { slug: "two-integer-sum", solvedAt: "2026-11-24T10:00:00Z" },
+            { slug: "valid-anagram", solvedAt: "2026-11-26T10:00:00Z" },
+          ],
+        });
+
+        const summary = summaryOn(state, monday);
+
+        expect(summary).toEqual(expect.objectContaining({ kind: "weeklySummary", track: null }));
+        expect(summary!.message).toContain("3 of 4 applications");
+        expect(summary!.message).toContain("2 of 2 problems");
+      });
+
+      it("counts only the past week, not this one or the one before", () => {
+        const state = jobHunt({
+          commitments: [applyFourAWeek],
+          applications: appliedOn("2026-11-22", "2026-11-24", "2026-11-30"),
+        });
+
+        expect(summaryOn(state, monday)!.message).toContain("1 of 4 applications");
+      });
+
+      it("counts a monthly Commitment's actions in the past week", () => {
+        const networkFourAMonth = { track: "networking" as const, target: 4, period: "month" as const, startsOn: "2026-11-01" };
+        const state = jobHunt({
+          commitments: [networkFourAMonth],
+          conversations: [conversation({ id: "a", date: "2026-11-24" }), conversation({ id: "b", date: "2026-11-27" })],
+        });
+
+        expect(summaryOn(state, monday)!.message).toContain("2 Events or Conversations last week");
+      });
+
+      it("goes by the job seeker's day, not UTC's", () => {
+        // 03:00 UTC on Tuesday is still Monday evening in New York.
+        const state = jobHunt({
+          settings: { timeZone: "America/New_York", onboardedAt: null },
+          commitments: [applyFourAWeek],
+          applications: appliedOn("2026-11-24"),
+        });
+
+        expect(summaryOn(state, "2026-12-01T03:00:00Z")).toBeDefined();
+        expect(summaryOn(state, "2026-11-30T03:00:00Z")).toBeUndefined();
+      });
+
+      it("comes before the day's other Nudges", () => {
+        const networkFourAMonth = { track: "networking" as const, target: 4, period: "month" as const, startsOn: "2026-11-01" };
+        const state = jobHunt({ commitments: [applyFourAWeek, networkFourAMonth], applications: appliedOn("2026-11-24") });
+
+        // 30 November is also late in the month, with nothing done on the Networking Track.
+        const kinds = nudgesOn(state, monday).map((n) => n.kind);
+
+        expect(kinds).toEqual(["weeklySummary", "behindPace"]);
+      });
+
+      it("isn't sent on other days", () => {
+        const state = jobHunt({ commitments: [applyFourAWeek], applications: appliedOn("2026-11-24") });
+
+        expect(summaryOn(state, "2026-12-01T12:00:00Z")).toBeUndefined();
+      });
+
+      it("isn't sent before any Commitment has had a full week", () => {
+        const startedToday = { ...applyFourAWeek, startsOn: "2026-11-30" };
+
+        expect(summaryOn(jobHunt({ commitments: [startedToday] }), monday)).toBeUndefined();
+      });
+    });
+  });
 });

@@ -5,4 +5,3 @@ The dashboard, skills and nudge logic ship from this public repo as an npm packa
 ## Consequences
 
 - The job-hunt repo's file format is a public contract between package versions. Changing it needs a migration, not just an edit.
-- The job-hunt repo's workflow file needs a token secret to read commits from a private linked project repo.

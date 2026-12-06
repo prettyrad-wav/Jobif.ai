@@ -69,8 +69,8 @@ export async function createJobHuntRepo(dir: string): Promise<void> {
   for (const [name, contents] of Object.entries(DATA_FILES)) {
     const json = emptyDataFile(contents);
     if (name === "settings.json") {
-      // Periods run in the job seeker's time zone. Saving it here means the Nudge Action,
-      // which runs on GitHub's servers in UTC, still counts the same weeks.
+      // Periods run in the job seeker's time zone. Saving it here means the dashboard and the Nudge
+      // task count the same weeks, even if the computer's time zone changes later.
       Object.assign(json, { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     }
     files.push([join("data", name), JSON.stringify(json, null, 2) + "\n"]);

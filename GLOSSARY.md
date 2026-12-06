@@ -97,7 +97,7 @@ _Avoid_: Ghosted
 ## Engagement
 
 **Nudge**:
-A reminder sent outside the dashboard when something is actionable, such as falling behind a Commitment, an Event Debrief waiting, a Milestone due, or stale discovery results. It also covers the halfway check-in on monthly Commitments, which is sent whether the job seeker is ahead or behind.
+A reminder, shown as a desktop notification and in the dashboard's "This week" panel, when something is actionable, such as falling behind a Commitment, an Event Debrief waiting, a Milestone due, or stale discovery results. It also covers the halfway check-in on monthly Commitments, which is sent whether the job seeker is ahead or behind.
 _Avoid_: Alert, notification spam
 
 **Discovery**:
