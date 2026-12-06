@@ -10,6 +10,14 @@ npx jobif init ../my-job-hunt   # create your private job-hunt repo
 cd ../my-job-hunt && npx jobif  # open the dashboard
 ```
 
+### Nudges
+
+On a Mac, `jobif` sets up a daily background task (at 9:00, or when the Mac next wakes or logs in)
+that shows a desktop notification when there's something to act on, at most once a day. The
+dashboard's "This week" panel shows the same Nudges. Nothing needs pushing to GitHub. Run
+`npx jobif nudge` in your job-hunt repo to see today's Nudges in the terminal. The task's log is
+`~/Library/Logs/jobif-nudge.log`, and `launchctl bootout gui/$(id -u)/ai.jobif.nudge` turns it off.
+
 ## Develop
 
 ```sh

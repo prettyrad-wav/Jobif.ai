@@ -1,5 +1,5 @@
 // Pure game logic: plain data in, plain data out, no file or network access.
-// The server, the dashboard and (later) the Nudge Action all call `evaluate`,
+// The server, the dashboard and the Nudge Action all call `evaluate`,
 // so they always agree on Streaks, progress and Achievements.
 
 import {
@@ -16,11 +16,14 @@ import type { Contact } from "./contacts.ts";
 import type { Conversation } from "./conversations.ts";
 import { eventDate, googleCalendarUrl, isAttended, isDebriefPending, isPast, type Event } from "./events.ts";
 import { milestoneStatuses, type Milestone, type MilestoneStatus } from "./milestones.ts";
+import { nudgesFor, type Nudge, type PastWeek } from "./nudges.ts";
 import {
+  addDays,
   isInPeriod,
   localDate,
   nextPeriod,
   periodContaining,
+  weekContaining,
   type LocalDate,
   type Period,
   type PeriodKind,
@@ -174,19 +177,25 @@ export interface Evaluation {
   applications: ListedApplication[];
   /** Job Leads not applied to yet, in the order they were added. */
   jobLeads: JobLead[];
+  /** The Nudges for the Nudge Action to post today, or none when there's nothing to act on. */
+  nudges: Nudge[];
 }
 
 export function evaluate(state: JobHuntState, now: Date): Evaluation {
   const { timeZone } = state.settings;
   const today = localDate(now, timeZone);
 
-  /** A Track's summary, plus its Streak records for the Streak Achievements (null with no Streak). */
-  function summaryFor(track: Track): { summary: TrackSummary; records: StreakRecords | null } {
+  /**
+   * A Track's summary, plus its Streak records for the Streak Achievements (null with no Streak),
+   * and how the past week went for the Monday summary (null if there's nothing to sum up).
+   */
+  function summaryFor(track: Track): { summary: TrackSummary; records: StreakRecords | null; pastWeek: PastWeek | null } {
     const history = commitmentHistory(state.commitments, track);
     if (history.length === 0) {
       return {
         summary: { track, commitment: null, progress: null, streak: null, upcomingCommitment: null },
         records: null,
+        pastWeek: null,
       };
     }
 
@@ -200,7 +209,11 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     // When the Project Track's Push-days couldn't be read from GitHub, it shows its Commitment but
     // no progress or Streak: with nothing counted, every Period would look missed.
     if (track === "project" && !state.pushDays.ok) {
-      return { summary: { track, commitment: current, progress: null, streak: null, upcomingCommitment }, records: null };
+      return {
+        summary: { track, commitment: current, progress: null, streak: null, upcomingCommitment },
+        records: null,
+        pastWeek: null,
+      };
     }
 
     const dates = actionDates(state, track, timeZone);
@@ -215,8 +228,20 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       status: "inProgress",
     };
 
+    // The past week is summed up only if a Commitment covered all of it. A monthly one has no
+    // weekly target to compare against, so only the count is given.
+    const pastWeekPeriod = weekContaining(addDays(today, -7));
+    const pastCommitment = currentCommitment(history, pastWeekPeriod.start);
+    const pastWeek = pastCommitment
+      ? { done: doneIn(pastWeekPeriod), target: pastCommitment.period === "week" ? pastCommitment.target : null }
+      : null;
+
     const { streak, records } = judgeStreak(endedPeriods(history, today), doneIn);
-    return { summary: { track, commitment: current, progress, streak, upcomingCommitment }, records };
+    return {
+      summary: { track, commitment: current, progress, streak, upcomingCommitment },
+      records,
+      pastWeek,
+    };
   }
 
   const solvedAt = new Map(state.solvedProblems.map((p) => [p.slug, p.solvedAt]));
@@ -316,6 +341,10 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     conversations,
     applications,
     jobLeads: state.jobLeads,
+    nudges: nudgesFor(
+      summaries.map((s) => ({ ...s.summary, pastWeek: s.pastWeek })),
+      today,
+    ),
   };
 }
 

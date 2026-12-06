@@ -113,16 +113,16 @@ Each slice is one GitHub issue under the spec, #1. The issue holds the full acce
 
 ## Slice 13: Commitment Nudges (#15)
 
-- A daily GitHub Action in the job-hunt repo updates a single "This week" Issue when you're behind pace, at the halfway point of a monthly Commitment, and every Monday with a weekly summary.
-- The Action reuses `core`, needs a token secret for a private project repo, and sends at most one notification a day. The tone is playful and a little roasty.
+- A daily background task on your Mac shows a desktop notification when you're behind pace, at the halfway point of a monthly Commitment, and every Monday with a weekly summary. A "This week" panel on the dashboard shows the same Nudges.
+- The task reuses `core`, is installed by `jobif` itself, and sends at most one notification a day. The tone is playful and a little roasty. See ADR 0003.
 
-**Done when:** your phone gets a GitHub notification with a real Nudge.
+**Done when:** your Mac shows a real Nudge without you pushing anything to GitHub.
 
 ## Slice 14: The other Nudges (#16)
 
-- Nudges for a pending Event Debrief, a due Milestone and discovery older than 7 days, in the same "This week" Issue.
+- Nudges for a pending Event Debrief, a due Milestone and discovery older than 7 days, in the same daily notification and "This week" panel.
 
-**Done when:** a pending Event Debrief shows up in the "This week" Issue.
+**Done when:** a pending Event Debrief shows up in the daily notification and the "This week" panel.
 
 ## Slice 15: Full House (#17)
 
@@ -135,5 +135,5 @@ Each slice is one GitHub issue under the spec, #1. The issue holds the full acce
 ## Before sharing with students (#18)
 
 - Test both skills and `AGENTS.md` in Codex, because some cohorts mostly use Codex.
-- Publish `jobif` to npm and write a 5-minute setup guide covering init, the token and the Action secret.
+- Publish `jobif` to npm and write a 5-minute setup guide covering init, the token and the first discovery run.
 - Run it yourself for a few weeks first.
