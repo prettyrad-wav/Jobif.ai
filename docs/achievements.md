@@ -56,7 +56,7 @@ Each Achievement is its own trophy, with no levels. "Source" says whether the tr
 | Unstoppable | 8 weekly Periods or 4 monthly Periods in a row | derived |
 | Habit Formed | 16 weekly Periods or 6 monthly Periods in a row | derived |
 | Insured | First Streak Freeze earned | derived |
-| Full House | Every weekly Commitment met in the same week | derived |
+| Full House | Every weekly Commitment met in the same week, with at least two weekly Commitments | derived |
 
 ## Mid-Period check-in (monthly Commitments)
 
