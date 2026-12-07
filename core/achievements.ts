@@ -241,7 +241,7 @@ const ACHIEVEMENTS: readonly Achievement[] = [
   {
     id: "fullHouse",
     name: "Full House",
-    description: "Meet every weekly Commitment in the same week.",
+    description: "Meet every weekly Commitment in the same week, with at least two of them.",
     track: null,
     isEarned: (facts) => facts.metEveryWeeklyCommitmentInOneWeek,
   },

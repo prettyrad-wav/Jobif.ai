@@ -395,13 +395,19 @@ function judgeStreak(
   return { streak: { count, freezes }, records };
 }
 
+/** Full House rewards balancing Tracks, so meeting a lone weekly Commitment doesn't earn it. */
+const FULL_HOUSE_MIN_COMMITMENTS = 2;
+
 /**
- * Whether some ended week met every weekly Commitment in effect that week. A Track with no entry
- * for a week had no weekly Commitment then, so it's left out: `!== false`, not `=== true`.
+ * Whether some ended week met every weekly Commitment in effect that week, with at least
+ * FULL_HOUSE_MIN_COMMITMENTS of them. A Track with no entry for a week had no weekly Commitment then.
  */
 function anyWeekMetEveryWeeklyCommitment(tracksWeeksMet: Map<LocalDate, boolean>[]): boolean {
   const weekStarts = new Set(tracksWeeksMet.flatMap((weeks) => [...weeks.keys()]));
-  return [...weekStarts].some((start) => tracksWeeksMet.every((weeks) => weeks.get(start) !== false));
+  return [...weekStarts].some((start) => {
+    const results = tracksWeeksMet.flatMap((weeks) => (weeks.has(start) ? [weeks.get(start)] : []));
+    return results.length >= FULL_HOUSE_MIN_COMMITMENTS && results.every((met) => met);
+  });
 }
 
 /** Whether each weekly Period in `periods` was met, by the week's start. Monthly ones are skipped. */

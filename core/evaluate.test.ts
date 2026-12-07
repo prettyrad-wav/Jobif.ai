@@ -711,13 +711,29 @@ describe("evaluate", () => {
           const state = jobHunt({
             commitments: [
               weeklyProject,
-              { track: "interviewPrep", target: 5, period: "month", startsOn: "2026-11-01" },
+              weekly(1, "2026-11-02"),
+              { track: "networking", target: 5, period: "month", startsOn: "2026-11-01" },
             ],
-            // The weekly Project Commitment met in the week of 16 Nov; no problems solved at all.
+            // Both weekly Commitments met in the week of 16 Nov; no Events or Conversations at all.
             pushDays: { ok: true, dates: ["2026-11-17"] },
+            solvedProblems: solvesOn("2026-11-18"),
           });
 
           expect(achievement(state, now, "fullHouse").isNew).toBe(true);
+        });
+
+        it("needs at least two weekly Commitments, so one alone met doesn't earn it", () => {
+          const state = jobHunt({
+            commitments: [
+              weeklyProject,
+              { track: "interviewPrep", target: 1, period: "month", startsOn: "2026-11-01" },
+            ],
+            // The weekly Project Commitment and the monthly one both met.
+            pushDays: { ok: true, dates: ["2026-11-17"] },
+            solvedProblems: solvesOn("2026-11-18"),
+          });
+
+          expect(achievement(state, now, "fullHouse").earnedAt).toBeNull();
         });
 
         it("doesn't judge the current week", () => {
