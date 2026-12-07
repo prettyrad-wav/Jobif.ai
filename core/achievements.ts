@@ -64,6 +64,8 @@ export interface AchievementFacts extends StreakRecords {
   /** How many Conversations are logged. */
   conversations: number;
   applications: readonly Application[];
+  /** Whether every weekly Commitment was met in the same ended week, at least once. */
+  metEveryWeeklyCommitmentInOneWeek: boolean;
 }
 
 const BLIND_75_SIZE = BLIND_75.reduce((total, category) => total + category.problems.length, 0);
@@ -228,6 +230,13 @@ const ACHIEVEMENTS: readonly Achievement[] = [
     description: "Earn your first Streak Freeze.",
     track: null,
     isEarned: (facts) => facts.earnedFreeze,
+  },
+  {
+    id: "fullHouse",
+    name: "Full House",
+    description: "Meet every weekly Commitment in the same week.",
+    track: null,
+    isEarned: (facts) => facts.metEveryWeeklyCommitmentInOneWeek,
   },
 ];
 

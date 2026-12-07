@@ -679,6 +679,75 @@ describe("evaluate", () => {
 
         expect(achievement(state, now, "onFire").earnedAt).toBeNull();
       });
+
+      describe("Full House", () => {
+        /** A weekly Project Commitment of 1 Push-day from 2 November. */
+        const weeklyProject = { track: "project" as const, target: 1, period: "week" as const, startsOn: "2026-11-02" };
+
+        it("is earned when every weekly Commitment is met in the same week", () => {
+          const state = jobHunt({
+            commitments: [weeklyProject, weekly(1, "2026-11-02")],
+            // Both met in the week of 16 Nov.
+            pushDays: { ok: true, dates: ["2026-11-17"] },
+            solvedProblems: solvesOn("2026-11-18"),
+          });
+
+          expect(achievement(state, now, "fullHouse").isNew).toBe(true);
+        });
+
+        it("isn't earned when each weekly Commitment is met, but in different weeks", () => {
+          const state = jobHunt({
+            commitments: [weeklyProject, weekly(1, "2026-11-02")],
+            pushDays: { ok: true, dates: ["2026-11-03"] },
+            solvedProblems: solvesOn("2026-11-10"),
+          });
+
+          expect(achievement(state, now, "fullHouse").earnedAt).toBeNull();
+        });
+
+        it("leaves a monthly Commitment out of the check, even one that's behind", () => {
+          const state = jobHunt({
+            commitments: [
+              weeklyProject,
+              { track: "interviewPrep", target: 5, period: "month", startsOn: "2026-11-01" },
+            ],
+            // The weekly Project Commitment met in the week of 16 Nov; no problems solved at all.
+            pushDays: { ok: true, dates: ["2026-11-17"] },
+          });
+
+          expect(achievement(state, now, "fullHouse").isNew).toBe(true);
+        });
+
+        it("doesn't judge the current week", () => {
+          const state = jobHunt({
+            commitments: [weeklyProject, weekly(1, "2026-11-02")],
+            // Both met this week, which hasn't ended.
+            pushDays: { ok: true, dates: ["2026-11-24"] },
+            solvedProblems: solvesOn("2026-11-24"),
+          });
+
+          expect(achievement(state, now, "fullHouse").earnedAt).toBeNull();
+        });
+
+        it("isn't earned while the Project Track's Push-days can't be read", () => {
+          const state = jobHunt({
+            commitments: [weeklyProject, weekly(1, "2026-11-02")],
+            pushDays: { ok: false, problem: "No project repo is linked." },
+            solvedProblems: solvesOn("2026-11-03", "2026-11-10", "2026-11-17"),
+          });
+
+          expect(achievement(state, now, "fullHouse").earnedAt).toBeNull();
+        });
+
+        it("isn't earned without any weekly Commitment", () => {
+          const state = jobHunt({
+            commitments: [{ track: "interviewPrep", target: 1, period: "month", startsOn: "2026-10-01" }],
+            solvedProblems: solvesOn("2026-10-02"),
+          });
+
+          expect(achievement(state, now, "fullHouse").earnedAt).toBeNull();
+        });
+      });
     });
   });
 
@@ -1056,8 +1125,8 @@ describe("evaluate", () => {
       const achievements = evaluate(jobHunt(), new Date(now)).achievements;
       const trackOf = (id: string) => achievements.find((a) => a.id === id)?.track;
 
-      // First Push, 4 Milestone, 7 Networking, 9 Application, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak
-      expect(achievements).toHaveLength(46);
+      // First Push, 4 Milestone, 7 Networking, 9 Application, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak, Full House
+      expect(achievements).toHaveLength(47);
       expect(["firstPush", "mvpShipped", "firstRealUser", "rightOnTime", "comeback"].map(trackOf)).toEqual(Array(5).fill("project"));
       expect(["showedUp", "helloWorld", "inTheWild", "theyWroteBack", "regular5", "regular10", "regular25"].map(trackOf)).toEqual(
         Array(7).fill("networking"),
@@ -1065,7 +1134,7 @@ describe("evaluate", () => {
       const application = ["shotTaken", "volume10", "volume25", "volume50", "volume100", "callback", "thickSkin", "offer", "hired"];
       expect(application.map(trackOf)).toEqual(Array(9).fill("application"));
       expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "blind75"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
-      expect(["onFire", "unstoppable", "habitFormed", "insured"].map(trackOf)).toEqual(Array(4).fill(null));
+      expect(["onFire", "unstoppable", "habitFormed", "insured", "fullHouse"].map(trackOf)).toEqual(Array(5).fill(null));
     });
 
     it("keeps a recorded Achievement earned, and no longer new, even after its problem is unchecked", () => {

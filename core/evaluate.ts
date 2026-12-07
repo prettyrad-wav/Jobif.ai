@@ -168,13 +168,18 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
   const { timeZone } = state.settings;
   const today = localDate(now, timeZone);
 
-  /** A Track's summary, plus its Streak records for the Streak Achievements (null with no Streak). */
-  function summaryFor(track: Track): { summary: TrackSummary; records: StreakRecords | null } {
+  /** A Track's summary, its Streak records (null with no Streak), and its weeks met for Full House. */
+  function summaryFor(track: Track): {
+    summary: TrackSummary;
+    records: StreakRecords | null;
+    weeksMet: Map<LocalDate, boolean>;
+  } {
     const history = commitmentHistory(state.commitments, track);
     if (history.length === 0) {
       return {
         summary: { track, commitment: null, progress: null, streak: null, upcomingCommitment: null },
         records: null,
+        weeksMet: new Map(),
       };
     }
 
@@ -186,9 +191,15 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       : null;
 
     // When the Project Track's Push-days couldn't be read from GitHub, it shows its Commitment but
-    // no progress or Streak: with nothing counted, every Period would look missed.
+    // no progress or Streak: with nothing counted, every Period would look missed. Its weeks count
+    // as missed for Full House, since none can be confirmed as met.
+    const ended = endedPeriods(history, today);
     if (track === "project" && !state.pushDays.ok) {
-      return { summary: { track, commitment: current, progress: null, streak: null, upcomingCommitment }, records: null };
+      return {
+        summary: { track, commitment: current, progress: null, streak: null, upcomingCommitment },
+        records: null,
+        weeksMet: weeksMetByStart(ended, () => false),
+      };
     }
 
     const dates = actionDates(state, track, timeZone);
@@ -203,8 +214,9 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       status: "inProgress",
     };
 
-    const { streak, records } = judgeStreak(endedPeriods(history, today), doneIn);
-    return { summary: { track, commitment: current, progress, streak, upcomingCommitment }, records };
+    const { streak, records } = judgeStreak(ended, doneIn);
+    const weeksMet = weeksMetByStart(ended, (p) => doneIn(p.period) >= p.target);
+    return { summary: { track, commitment: current, progress, streak, upcomingCommitment }, records, weeksMet };
   }
 
   const solvedAt = new Map(state.solvedProblems.map((p) => [p.slug, p.solvedAt]));
@@ -232,6 +244,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     },
     earnedFreeze: allRecords.some((r) => r.earnedFreeze),
   };
+  const metEveryWeeklyCommitmentInOneWeek = anyWeekMetEveryWeeklyCommitment(summaries.map((s) => s.weeksMet));
   const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isBlind75Problem));
   const milestones = milestoneStatuses(state.milestones, today);
   const eventsAttended = state.events.filter(isAttended).length;
@@ -246,6 +259,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       contactsReachedOut: state.contacts.filter((c) => c.reachedOut).length,
       conversations: state.conversations.length,
       applications: state.applications,
+      metEveryWeeklyCommitmentInOneWeek,
       ...streakRecords,
     },
     state.achievements,
@@ -322,6 +336,20 @@ function judgeStreak(
     }
   }
   return { streak: { count, freezes }, records };
+}
+
+/**
+ * Whether some ended week met every weekly Commitment in effect that week. A Track with no entry
+ * for a week had no weekly Commitment then, so it's left out: `!== false`, not `=== true`.
+ */
+function anyWeekMetEveryWeeklyCommitment(tracksWeeksMet: Map<LocalDate, boolean>[]): boolean {
+  const weekStarts = new Set(tracksWeeksMet.flatMap((weeks) => [...weeks.keys()]));
+  return [...weekStarts].some((start) => tracksWeeksMet.every((weeks) => weeks.get(start) !== false));
+}
+
+/** Whether each weekly Period in `periods` was met, by the week's start. Monthly ones are skipped. */
+function weeksMetByStart(periods: JudgedPeriod[], isMet: (p: JudgedPeriod) => boolean): Map<LocalDate, boolean> {
+  return new Map(periods.filter((p) => p.kind === "week").map((p) => [p.period.start, isMet(p)]));
 }
 
 /** A Period and the Commitment target it's judged against. */
