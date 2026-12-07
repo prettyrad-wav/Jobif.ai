@@ -1,5 +1,5 @@
 // Pure game logic: plain data in, plain data out, no file or network access.
-// The server, the dashboard and (later) the Nudge Action all call `evaluate`,
+// The server, the dashboard and the Nudge Action all call `evaluate`,
 // so they always agree on Streaks, progress and Achievements.
 
 import {
@@ -16,11 +16,14 @@ import type { Contact } from "./contacts.ts";
 import type { Conversation } from "./conversations.ts";
 import { eventDate, googleCalendarUrl, isAttended, isDebriefPending, isPast, type Event } from "./events.ts";
 import { milestoneStatuses, type Milestone, type MilestoneStatus } from "./milestones.ts";
+import { nudgesFor, type Nudge, type PastWeek } from "./nudges.ts";
 import {
+  addDays,
   isInPeriod,
   localDate,
   nextPeriod,
   periodContaining,
+  weekContaining,
   type LocalDate,
   type Period,
   type PeriodKind,
@@ -64,6 +67,8 @@ export interface JobHuntState {
   achievements: EarnedAchievement[];
   /** When Event discovery last ran, as an ISO timestamp, or null if it never has. */
   eventsLastDiscoveredAt: string | null;
+  /** When Job Lead discovery last ran, as an ISO timestamp, or null if it never has. */
+  jobsLastDiscoveredAt: string | null;
   pushDays: PushDays;
 }
 
@@ -131,6 +136,14 @@ export interface ListedEvent extends Event {
 /** An Application as the dashboard shows it, with its status worked out for today. */
 export interface ListedApplication extends Omit<Application, "status"> {
   status: ApplicationStatus;
+  /** The Contact who led to it, or null if no one did. */
+  referral: Pick<Contact, "id" | "name"> | null;
+}
+
+/** A Contact as the dashboard lists it, with the Applications they were the Referral for. */
+export interface ListedContact extends Contact {
+  /** Most recently applied first. */
+  applicationsLedTo: Pick<Application, "id" | "company" | "role">[];
 }
 
 export interface Evaluation {
@@ -152,27 +165,35 @@ export interface Evaluation {
   pendingDebriefs: ListedEvent[];
   /** When Event discovery last ran, and whether to remind the job seeker to run it again. */
   eventDiscovery: DiscoveryStatus;
+  /** When Job Lead discovery last ran, and whether to remind the job seeker to run it again. */
+  jobDiscovery: DiscoveryStatus;
   /** Why the Project Track's Push-days couldn't be read, such as no linked repo, or null if they were. */
   pushDaysProblem: string | null;
   /** Every Contact, by name. */
-  contacts: Contact[];
+  contacts: ListedContact[];
   /** Every Conversation, most recent first. */
   conversations: Conversation[];
   /** Every Application, most recently applied first. */
   applications: ListedApplication[];
   /** Job Leads not applied to yet, in the order they were added. */
   jobLeads: JobLead[];
+  /** The Nudges for the Nudge Action to post today, or none when there's nothing to act on. */
+  nudges: Nudge[];
 }
 
 export function evaluate(state: JobHuntState, now: Date): Evaluation {
   const { timeZone } = state.settings;
   const today = localDate(now, timeZone);
 
-  /** A Track's summary, its Streak records (null with no Streak), and its weeks met for Full House. */
+  /**
+   * A Track's summary, its Streak records (null with no Streak), its weeks met for Full House,
+   * and how the past week went for the Monday summary (null if there's nothing to sum up).
+   */
   function summaryFor(track: Track): {
     summary: TrackSummary;
     records: StreakRecords | null;
     weeksMet: Map<LocalDate, boolean>;
+    pastWeek: PastWeek | null;
   } {
     const history = commitmentHistory(state.commitments, track);
     if (history.length === 0) {
@@ -180,6 +201,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
         summary: { track, commitment: null, progress: null, streak: null, upcomingCommitment: null },
         records: null,
         weeksMet: new Map(),
+        pastWeek: null,
       };
     }
 
@@ -199,6 +221,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
         summary: { track, commitment: current, progress: null, streak: null, upcomingCommitment },
         records: null,
         weeksMet: weeksMetByStart(ended, () => false),
+        pastWeek: null,
       };
     }
 
@@ -214,9 +237,22 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       status: "inProgress",
     };
 
+    // The past week is summed up only if a Commitment covered all of it. A monthly one has no
+    // weekly target to compare against, so only the count is given.
+    const pastWeekPeriod = weekContaining(addDays(today, -7));
+    const pastCommitment = currentCommitment(history, pastWeekPeriod.start);
+    const pastWeek = pastCommitment
+      ? { done: doneIn(pastWeekPeriod), target: pastCommitment.period === "week" ? pastCommitment.target : null }
+      : null;
+
     const { streak, records } = judgeStreak(ended, doneIn);
     const weeksMet = weeksMetByStart(ended, (p) => doneIn(p.period) >= p.target);
-    return { summary: { track, commitment: current, progress, streak, upcomingCommitment }, records, weeksMet };
+    return {
+      summary: { track, commitment: current, progress, streak, upcomingCommitment },
+      records,
+      weeksMet,
+      pastWeek,
+    };
   }
 
   const solvedAt = new Map(state.solvedProblems.map((p) => [p.slug, p.solvedAt]));
@@ -277,14 +313,30 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       contactsMet: state.contacts.filter((c) => c.eventId === e.id),
     }));
   const pendingDebriefs = events.filter((e) => isDebriefPending(e, today));
-  // `sensitivity: "base"` compares letters without caring about case or accents.
-  const contacts = [...state.contacts].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const conversations = [...state.conversations].sort((a, b) => b.date.localeCompare(a.date));
 
+  const contactsById = new Map(state.contacts.map((c) => [c.id, c]));
   // Copied before sorting, like the Events. LocalDates sort in date order; `b` before `a` puts the newest first.
   const applications = [...state.applications]
     .sort((a, b) => b.appliedOn.localeCompare(a.appliedOn))
-    .map((a) => ({ ...a, status: applicationStatus(a, today) }));
+    .map((a) => {
+      const referralContact = a.referralContactId === null ? undefined : contactsById.get(a.referralContactId);
+      return {
+        ...a,
+        status: applicationStatus(a, today),
+        referral: referralContact ? { id: referralContact.id, name: referralContact.name } : null,
+      };
+    });
+
+  // `sensitivity: "base"` compares letters without caring about case or accents.
+  const contacts = [...state.contacts]
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+    .map((c) => ({
+      ...c,
+      applicationsLedTo: applications
+        .filter((a) => a.referralContactId === c.id)
+        .map(({ id, company, role }) => ({ id, company, role })),
+    }));
 
   return {
     onboarded: state.settings.onboardedAt !== null,
@@ -296,11 +348,16 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     events,
     pendingDebriefs,
     eventDiscovery: discoveryStatus(state.eventsLastDiscoveredAt, now),
+    jobDiscovery: discoveryStatus(state.jobsLastDiscoveredAt, now),
     pushDaysProblem: state.pushDays.ok ? null : state.pushDays.problem,
     contacts,
     conversations,
     applications,
     jobLeads: state.jobLeads,
+    nudges: nudgesFor(
+      summaries.map((s) => ({ ...s.summary, pastWeek: s.pastWeek })),
+      today,
+    ),
   };
 }
 

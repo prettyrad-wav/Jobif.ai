@@ -1,4 +1,4 @@
-// Discovery: the job seeker's agent searching for Events (and later Job Leads) near them. It only
+// Discovery: the job seeker's agent searching for Events and Job Leads near them. It only
 // runs when they ask, so the dashboard reminds them when results go stale. Pure, like the rest of
 // core: no files, no network.
 
@@ -21,8 +21,8 @@ export function discoveryStatus(lastRunAt: string | null, now: Date): DiscoveryS
   return { lastRunAt, isStale: age >= STALE_AFTER_DAYS * DAY_MS };
 }
 
-/** The kinds of discovery a dashboard button can run. A later "Find jobs" button adds its own. */
-export type DiscoveryKind = "events";
+/** The kinds of discovery a dashboard button can run: "Find events" and "Find jobs". */
+export type DiscoveryKind = "events" | "jobs";
 
 /** Where a kind of discovery's latest headless run is up to. "idle" means none has run since `jobif` started. */
 export type RunStatus =

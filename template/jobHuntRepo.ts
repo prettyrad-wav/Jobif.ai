@@ -30,7 +30,7 @@ import { localDate, weekContaining, type LocalDate } from "../core/period.ts";
 // onboarding's settings fields (onboardedAt, projectRepo, location) and Milestones are like that,
 // since a file without them just means onboarding hasn't happened yet. Adding a whole new data
 // file doesn't need one either: a repo that lacks it gets it created empty when it's next read.
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /** Each data file and the empty contents `jobif init` writes into it. */
 const DATA_FILES: Record<string, object> = {
@@ -69,8 +69,8 @@ export async function createJobHuntRepo(dir: string): Promise<void> {
   for (const [name, contents] of Object.entries(DATA_FILES)) {
     const json = emptyDataFile(contents);
     if (name === "settings.json") {
-      // Periods run in the job seeker's time zone. Saving it here means the Nudge Action,
-      // which runs on GitHub's servers in UTC, still counts the same weeks.
+      // Periods run in the job seeker's time zone. Saving it here means the dashboard and the Nudge
+      // task count the same weeks, even if the computer's time zone changes later.
       Object.assign(json, { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     }
     files.push([join("data", name), JSON.stringify(json, null, 2) + "\n"]);
@@ -130,8 +130,9 @@ export async function readJobHuntState(dir: string, now: Date): Promise<Omit<Job
     applications: files["applications.json"].applications,
     jobLeads: files["job-leads.json"].jobLeads,
     achievements: files["achievements.json"].achievements,
-    // Older events.json files lack it, which just means discovery hasn't run yet.
+    // Older files lack these, which just means discovery hasn't run yet.
     eventsLastDiscoveredAt: files["events.json"].lastDiscoveredAt ?? null,
+    jobsLastDiscoveredAt: files["job-leads.json"].lastDiscoveredAt ?? null,
   };
 }
 
@@ -294,6 +295,11 @@ export async function recordEventDiscovery(dir: string, at: Date): Promise<void>
   await updateDataFile(dir, "events.json", (file) => ({ ...file, lastDiscoveredAt: at.toISOString() }));
 }
 
+/** Records that Job Lead discovery ran at `at`, the same way recordEventDiscovery does for Events. */
+export async function recordJobDiscovery(dir: string, at: Date): Promise<void> {
+  await updateDataFile(dir, "job-leads.json", (file) => ({ ...file, lastDiscoveredAt: at.toISOString() }));
+}
+
 /** Saves whether the job seeker is going to the Event with `id`. */
 export async function setGoing(dir: string, id: string, going: boolean): Promise<void> {
   await updateEvent(dir, id, (event) => ({ ...event, status: going ? "going" : "notGoing" }));
@@ -332,24 +338,34 @@ export async function applyDebriefContactChanges(dir: string, eventId: string, c
       ...added,
     ],
   }));
-  await unlinkConversations(dir, changes.removedIds);
+  await unlinkContacts(dir, changes.removedIds);
 }
 
-/** Deletes the Contact with `id`. Conversations with them keep their name but lose the link. */
+/**
+ * Deletes the Contact with `id`. Conversations with them keep their name but lose the link, and
+ * Applications they led to lose their Referral.
+ */
 export async function deleteContact(dir: string, id: string): Promise<void> {
   await updateDataFile(dir, "contacts.json", (file) => ({
     ...file,
     contacts: file.contacts.filter((c: Contact) => c.id !== id),
   }));
-  await unlinkConversations(dir, [id]);
+  await unlinkContacts(dir, [id]);
 }
 
-async function unlinkConversations(dir: string, contactIds: string[]): Promise<void> {
+/** Removes every link to the deleted Contacts with `contactIds`, from Conversations and Referrals. */
+async function unlinkContacts(dir: string, contactIds: string[]): Promise<void> {
   if (contactIds.length === 0) return;
   await updateDataFile(dir, "conversations.json", (file) => ({
     ...file,
     conversations: file.conversations.map((c: Conversation) =>
       c.contactId !== null && contactIds.includes(c.contactId) ? { ...c, contactId: null } : c,
+    ),
+  }));
+  await updateDataFile(dir, "applications.json", (file) => ({
+    ...file,
+    applications: file.applications.map((a: Application) =>
+      a.referralContactId !== null && contactIds.includes(a.referralContactId) ? { ...a, referralContactId: null } : a,
     ),
   }));
 }
@@ -386,6 +402,11 @@ export async function setApplicationStatus(dir: string, id: string, status: SetS
 /** Saves whether the job seeker accepted the Offer on the Application with `id`. */
 export async function setOfferAccepted(dir: string, id: string, offerAccepted: boolean): Promise<void> {
   await updateApplication(dir, id, (application) => ({ ...application, offerAccepted }));
+}
+
+/** Names the Contact with `contactId` as the Referral of the Application with `id`, or clears it with null. */
+export async function setReferral(dir: string, id: string, contactId: string | null): Promise<void> {
+  await updateApplication(dir, id, (application) => ({ ...application, referralContactId: contactId }));
 }
 
 /** Changes the Application with `id` in applications.json, leaving the others as they are. */
@@ -463,6 +484,13 @@ const MIGRATIONS: Record<number, Migration> = {
         ...c,
         startsOn: weekContaining(localDate(now, timeZone)).start,
       })),
+    }),
+  },
+  // Version 3 adds each Application's Referral. None were recorded before, so every one has none.
+  2: {
+    "applications.json": (file) => ({
+      ...file,
+      applications: file.applications.map((a: object) => ({ ...a, referralContactId: null })),
     }),
   },
 };

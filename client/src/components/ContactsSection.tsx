@@ -1,5 +1,5 @@
 import type { Contact } from "../../../core/contacts.ts";
-import type { Evaluation } from "../../../core/evaluate.ts";
+import type { Evaluation, ListedContact } from "../../../core/evaluate.ts";
 import { ContactForm } from "./ContactForm.tsx";
 import { ContactItem } from "./ContactItem.tsx";
 
@@ -10,7 +10,7 @@ export function ContactsSection({
   onDelete,
   onSaved,
 }: {
-  contacts: Contact[];
+  contacts: ListedContact[];
   onChangeReachedOut: (contact: Contact, reachedOut: boolean) => void;
   onDelete: (contact: Contact) => void;
   onSaved: (evaluation: Evaluation) => void;

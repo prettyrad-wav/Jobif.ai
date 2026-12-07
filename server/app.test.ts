@@ -74,7 +74,7 @@ describe("server", () => {
 
     expect(response.status).toBe(200);
     const file = await readDataFile("interview-prep.json");
-    expect(file.schemaVersion).toBe(2);
+    expect(file.schemaVersion).toBe(3);
     expect(file.solvedProblems).toEqual([{ slug: "two-integer-sum", solvedAt: "2026-11-25T12:00:00.000Z" }]);
 
     // The response is the fresh evaluation, so the dashboard can redraw straight away.
@@ -128,7 +128,7 @@ describe("server", () => {
 
       expect(await firstSolve(checkOff)).toMatchObject({ earnedAt: "2026-11-25T12:00:00.000Z", isNew: true });
       expect(await readDataFile("achievements.json")).toEqual({
-        schemaVersion: 2,
+        schemaVersion: 3,
         achievements: [{ id: "firstSolve", earnedAt: "2026-11-25T12:00:00.000Z" }],
       });
 
@@ -164,7 +164,7 @@ describe("server", () => {
       const response = await fetch(`${baseUrl}/api/evaluation`);
 
       expect(response.status).toBe(200);
-      expect(await readDataFile("achievements.json")).toEqual({ schemaVersion: 2, achievements: [] });
+      expect(await readDataFile("achievements.json")).toEqual({ schemaVersion: 3, achievements: [] });
     });
   });
 
@@ -656,7 +656,7 @@ describe("server", () => {
         },
       ]);
       const evaluation = await response.json();
-      expect(evaluation.contacts).toEqual(contacts);
+      expect(evaluation.contacts).toEqual([{ ...contacts[0], applicationsLedTo: [] }]);
       expect(evaluation.achievements.find((a: { id: string }) => a.id === "helloWorld")).toMatchObject({ isNew: true });
     });
 
@@ -785,6 +785,19 @@ describe("server", () => {
       expect((await readDataFile("conversations.json")).conversations[0]).toMatchObject({ who: "Ada Lovelace", contactId: null });
     });
 
+    it("deletes a Contact, clearing the Referral of any Application they led to", async () => {
+      const id = await addContact();
+      await send("POST", "/api/job-leads", { company: "Acme", role: "Junior Developer" });
+      const [lead] = (await readDataFile("job-leads.json")).jobLeads;
+      await send("POST", `/api/job-leads/${lead.id}/apply`);
+      const [application] = (await readDataFile("applications.json")).applications;
+      await send("PUT", `/api/applications/${application.id}/referral`, { contactId: id });
+
+      await send("DELETE", `/api/contacts/${id}`);
+
+      expect((await readDataFile("applications.json")).applications[0].referralContactId).toBeNull();
+    });
+
     it("can't change or delete a Contact that doesn't exist", async () => {
       expect((await send("PUT", "/api/contacts/no-such-contact", ada)).status).toBe(404);
       expect((await send("PUT", "/api/contacts/no-such-contact/reached-out", { reachedOut: true })).status).toBe(404);
@@ -908,14 +921,14 @@ describe("server", () => {
 
       expect(response.status).toBe(200);
       expect(await readDataFile("settings.json")).toEqual({
-        schemaVersion: 2,
+        schemaVersion: 3,
         timeZone: "UTC",
         onboardedAt: "2026-11-25T12:00:00.000Z",
         projectRepo: { owner: "prettyrad-wav", name: "fair-schedule" },
         location: { place: "Tampa, FL", searchRadiusMiles: 25, remotePreference: "any" },
       });
       expect(await readDataFile("milestones.json")).toEqual({
-        schemaVersion: 2,
+        schemaVersion: 3,
         milestones: [
           { kind: "mvp", targetDate: "2099-01-31" },
           { kind: "firstUser", targetDate: "2099-03-15" },
@@ -929,7 +942,7 @@ describe("server", () => {
         { track: "application", target: 7, period: "week", startsOn: "2026-11-23" },
         { track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" },
       ];
-      expect(await readDataFile("commitments.json")).toEqual({ schemaVersion: 2, commitments });
+      expect(await readDataFile("commitments.json")).toEqual({ schemaVersion: 3, commitments });
 
       // The token stays out of data/, which gets pushed to GitHub, and goes in the git-ignored .env.
       expect(await readFile(join(repoDir, ".env"), "utf8")).toBe("GITHUB_TOKEN=github_pat_abc123\n");
@@ -1346,6 +1359,7 @@ describe("server", () => {
         status: "applied",
         statusChangedOn: "2026-11-25",
         offerAccepted: false,
+        referralContactId: null,
       });
       const body = await response.json();
       expect(body.jobLeads).toEqual([]);
@@ -1414,6 +1428,45 @@ describe("server", () => {
       expect(hired.isNew).toBe(true);
     });
 
+    it("names a Contact as an Application's Referral, earning Warm Intro", async () => {
+      const id = await applyToAcme();
+      await send("POST", "/api/contacts", { name: "Ada Lovelace", email: "ada@example.com" });
+      const [ada] = (await readDataFile("contacts.json")).contacts;
+
+      const response = await send("PUT", `/api/applications/${id}/referral`, { contactId: ada.id });
+
+      expect(response.status).toBe(200);
+      expect((await onlyApplication()).referralContactId).toBe(ada.id);
+      const body = await response.json();
+      expect(body.applications[0].referral).toEqual({ id: ada.id, name: "Ada Lovelace" });
+      expect(body.contacts[0].applicationsLedTo).toEqual([{ id, company: "Acme", role: "Junior Developer" }]);
+      expect(body.achievements.find((a: { id: string }) => a.id === "warmIntro").isNew).toBe(true);
+    });
+
+    it("replaces an Application's Referral with another Contact, or clears it", async () => {
+      const id = await applyToAcme();
+      await send("POST", "/api/contacts", { name: "Ada Lovelace", email: "ada@example.com" });
+      await send("POST", "/api/contacts", { name: "Grace Hopper", email: "grace@example.com" });
+      const [ada, grace] = (await readDataFile("contacts.json")).contacts;
+      await send("PUT", `/api/applications/${id}/referral`, { contactId: ada.id });
+
+      await send("PUT", `/api/applications/${id}/referral`, { contactId: grace.id });
+      expect((await onlyApplication()).referralContactId).toBe(grace.id);
+
+      const cleared = await send("PUT", `/api/applications/${id}/referral`, { contactId: null });
+      expect(cleared.status).toBe(200);
+      expect((await onlyApplication()).referralContactId).toBeNull();
+    });
+
+    it("rejects a Referral who isn't one of the Contacts", async () => {
+      const id = await applyToAcme();
+
+      const response = await send("PUT", `/api/applications/${id}/referral`, { contactId: "nobody" });
+
+      expect(response.status).toBe(400);
+      expect((await onlyApplication()).referralContactId).toBeNull();
+    });
+
     it("rejects a status that isn't one the job seeker can set, including No Response", async () => {
       const id = await applyToAcme();
 
@@ -1457,15 +1510,37 @@ describe("server", () => {
 
       // The upgrade is saved, so the Commitment keeps the same start date from now on.
       expect(await readDataFile("commitments.json")).toEqual({
-        schemaVersion: 2,
+        schemaVersion: 3,
         commitments: [{ track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" }],
       });
       // Files whose contents didn't change shape only get the new schemaVersion.
       expect(await readDataFile("interview-prep.json")).toEqual({
-        schemaVersion: 2,
+        schemaVersion: 3,
         solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-24T09:00:00.000Z" }],
       });
-      expect(await readDataFile("milestones.json")).toEqual({ schemaVersion: 2, milestones: [] });
+      expect(await readDataFile("milestones.json")).toEqual({ schemaVersion: 3, milestones: [] });
+    });
+
+    it("upgrades schemaVersion 2, giving each Application no Referral", async () => {
+      const saved = {
+        id: "acme",
+        company: "Acme",
+        role: "Junior Developer",
+        url: null,
+        appliedOn: "2026-11-20",
+        status: "applied",
+        statusChangedOn: "2026-11-20",
+        offerAccepted: false,
+      };
+      await writeOldDataFile("applications.json", { schemaVersion: 2, applications: [saved] });
+
+      const response = await fetch(`${baseUrl}/api/evaluation`);
+
+      expect(response.status).toBe(200);
+      expect(await readDataFile("applications.json")).toEqual({
+        schemaVersion: 3,
+        applications: [{ ...saved, referralContactId: null }],
+      });
     });
 
     it("upgrades once, even when requests arrive at the same time", async () => {
@@ -1537,7 +1612,11 @@ describe("serving the dashboard", () => {
   });
 });
 
-describe("Event discovery", () => {
+// Each kind of discovery: its URL, its skill, the data file it records its last run in, and where the Evaluation reports it.
+describe.each([
+  { name: "Event", kind: "events", skill: "find-events", file: "events.json", evaluationKey: "eventDiscovery" },
+  { name: "Job Lead", kind: "jobs", skill: "find-jobs", file: "job-leads.json", evaluationKey: "jobDiscovery" },
+])("$name discovery", ({ name, kind, skill, file, evaluationKey }) => {
   let tempDir: string;
   let repoDir: string;
   let server: Server;
@@ -1571,11 +1650,11 @@ describe("Event discovery", () => {
   }
 
   async function startRun() {
-    return fetch(`${baseUrl}/api/discovery/events`, { method: "POST" });
+    return fetch(`${baseUrl}/api/discovery/${kind}`, { method: "POST" });
   }
 
   async function runStatus() {
-    return (await fetch(`${baseUrl}/api/discovery/events`)).json();
+    return (await fetch(`${baseUrl}/api/discovery/${kind}`)).json();
   }
 
   /** Waits until the server has started the agent: it checks the location first. */
@@ -1593,25 +1672,25 @@ describe("Event discovery", () => {
     }
   }
 
-  it("reminds the job seeker to find Events when discovery has never run", async () => {
-    expect((await evaluation()).eventDiscovery).toEqual({ lastRunAt: null, isStale: true });
+  it(`reminds the job seeker to find ${name}s when discovery has never run`, async () => {
+    expect((await evaluation())[evaluationKey]).toEqual({ lastRunAt: null, isStale: true });
     expect(await runStatus()).toEqual({ state: "idle" });
   });
 
-  it("runs the agent with /find-events in the job-hunt repo, and records when it last ran", async () => {
+  it(`runs the agent with /${skill} in the job-hunt repo, and records when it last ran`, async () => {
     const response = await startRun();
 
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual({ state: "running", startedAt: "2026-11-25T12:00:00.000Z" });
     const run = await agentStarted();
     expect(run.options.cwd).toBe(repoDir);
-    expect(run.options.prompt).toContain("find-events");
+    expect(run.options.prompt).toContain(skill);
 
     now = new Date("2026-11-25T12:03:00Z");
     run.finish({ ok: true, cli: "claude" });
 
     expect(await finishedStatus()).toEqual({ state: "succeeded", finishedAt: "2026-11-25T12:03:00.000Z" });
-    expect((await evaluation()).eventDiscovery).toEqual({ lastRunAt: "2026-11-25T12:03:00.000Z", isStale: false });
+    expect((await evaluation())[evaluationKey]).toEqual({ lastRunAt: "2026-11-25T12:03:00.000Z", isStale: false });
   });
 
   it("shows the agent's error when a run fails, leaving when discovery last ran alone", async () => {
@@ -1623,7 +1702,7 @@ describe("Event discovery", () => {
       finishedAt: "2026-11-25T12:00:00.000Z",
       error: "Claude Code isn't logged in. Run `claude` once in a terminal and log in, then try again.",
     });
-    expect((await evaluation()).eventDiscovery.lastRunAt).toBeNull();
+    expect((await evaluation())[evaluationKey].lastRunAt).toBeNull();
   });
 
   it("asks for a location instead of running the agent when none is saved", async () => {
@@ -1635,7 +1714,7 @@ describe("Event discovery", () => {
 
     expect(await finishedStatus()).toMatchObject({ state: "failed", error: expect.stringMatching(/^Set your location/) });
     expect(runs).toHaveLength(0);
-    expect((await evaluation()).eventDiscovery.lastRunAt).toBeNull();
+    expect((await evaluation())[evaluationKey].lastRunAt).toBeNull();
   });
 
   it("doesn't start a second run while one is running", async () => {
@@ -1648,11 +1727,11 @@ describe("Event discovery", () => {
     expect(runs).toHaveLength(1);
   });
 
-  it("shows when the /find-events slash command last ran, from events.json", async () => {
-    const path = join(repoDir, "data", "events.json");
-    const file = JSON.parse(await readFile(path, "utf8"));
-    await writeFile(path, JSON.stringify({ ...file, lastDiscoveredAt: "2026-11-10T09:00:00Z" }));
+  it(`shows when the /${skill} slash command last ran, from ${file}`, async () => {
+    const path = join(repoDir, "data", file);
+    const contents = JSON.parse(await readFile(path, "utf8"));
+    await writeFile(path, JSON.stringify({ ...contents, lastDiscoveredAt: "2026-11-10T09:00:00Z" }));
 
-    expect((await evaluation()).eventDiscovery).toEqual({ lastRunAt: "2026-11-10T09:00:00Z", isStale: true });
+    expect((await evaluation())[evaluationKey]).toEqual({ lastRunAt: "2026-11-10T09:00:00Z", isStale: true });
   });
 });

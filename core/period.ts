@@ -69,6 +69,19 @@ export function isInPeriod(date: LocalDate, period: Period): boolean {
   return period.start <= date && date <= period.end;
 }
 
+/** How many days after `from` `to` is. */
+export function daysBetween(from: LocalDate, to: LocalDate): number {
+  // At midnight UTC every day is exactly 24 hours long, as in `addDays`.
+  return (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS;
+}
+
+/** How many days `period` has: 7 for a week, 28 to 31 for a month. */
+export function periodLength(period: Period): number {
+  return daysBetween(period.start, period.end) + 1;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export function addDays(date: LocalDate, days: number): LocalDate {
   // Doing the arithmetic in UTC means every day is exactly 24 hours long.
   const result = new Date(`${date}T00:00:00Z`);

@@ -1,9 +1,9 @@
 // Discovery runs started from the dashboard's buttons. A run takes minutes, longer than a request
 // should stay open, so starting one answers straight away and the dashboard polls its status.
-// Each kind of discovery is one entry in DISCOVERIES: a later "Find jobs" button adds its own.
+// Each kind of discovery is one entry in DISCOVERIES.
 
 import type { DiscoveryKind, RunStatus } from "../core/discovery.ts";
-import { readSettings, recordEventDiscovery } from "../template/jobHuntRepo.ts";
+import { readSettings, recordEventDiscovery, recordJobDiscovery } from "../template/jobHuntRepo.ts";
 import type { AgentRunOptions, AgentRunResult } from "./agentRunner.ts";
 
 /** What one kind of discovery asks the agent to do, and how a finished run is recorded. */
@@ -28,15 +28,17 @@ function skillPrompt(skill: string): string {
   );
 }
 
+/** A blocker for discovery that needs the job seeker's saved location to know where to look for `what`. */
+function needsLocation(what: string): Discovery["blocker"] {
+  return async (repoDir, now) =>
+    (await readSettings(repoDir, now)).location === null
+      ? `Set your location on the Settings page first, so your agent knows where to look for ${what}.`
+      : null;
+}
+
 const DISCOVERIES: Record<DiscoveryKind, Discovery> = {
-  events: {
-    prompt: skillPrompt("find-events"),
-    blocker: async (repoDir, now) =>
-      (await readSettings(repoDir, now)).location === null
-        ? "Set your location on the Settings page first, so your agent knows where to look for events."
-        : null,
-    record: recordEventDiscovery,
-  },
+  events: { prompt: skillPrompt("find-events"), blocker: needsLocation("events"), record: recordEventDiscovery },
+  jobs: { prompt: skillPrompt("find-jobs"), blocker: needsLocation("jobs"), record: recordJobDiscovery },
 };
 
 // `value is DiscoveryKind` means: when this returns true, TypeScript treats `value` as a DiscoveryKind.
