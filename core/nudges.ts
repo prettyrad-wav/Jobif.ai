@@ -1,20 +1,32 @@
-// Nudges: the reminders the daily Nudge Action posts to the "This week" Issue. Core decides which
-// to send and words them, so the Action only has to post them. Pure, like the rest of core.
+// Nudges: the reminders shown in the daily desktop notification and the dashboard's "This week"
+// panel (ADR 0003). Core decides which to send and words them. Pure, like the rest of core.
 
 import { addDays, daysBetween, periodLength, weekContaining, type LocalDate } from "./period.ts";
 import { TRACK_ACTIONS, TRACK_NAMES, type Track } from "./tracks.ts";
 import type { Progress, TrackSummary } from "./evaluate.ts";
+import type { DiscoveryStatus } from "./discovery.ts";
+import type { Event } from "./events.ts";
+import { MILESTONE_NAMES, type MilestoneStatus } from "./milestones.ts";
 
 /**
  * - behindPace: a Commitment is behind pace mid-Period.
  * - halfway: a monthly Commitment reached its halfway day, sent whether it's on track or behind.
  * - weeklySummary: every Monday, how the past week went on each Track.
+ * - debriefPending: an Event the job seeker was going to is over and its Event Debrief isn't filled in.
+ * - milestoneDue: a Milestone's date has arrived or passed and it isn't hit yet.
+ * - staleDiscovery: Event or Job Lead discovery last ran more than a week ago, or never has.
  */
-export type NudgeKind = "behindPace" | "halfway" | "weeklySummary";
+export type NudgeKind =
+  | "behindPace"
+  | "halfway"
+  | "weeklySummary"
+  | "debriefPending"
+  | "milestoneDue"
+  | "staleDiscovery";
 
 export interface Nudge {
   kind: NudgeKind;
-  /** The Track it's about, or null for the weekly summary, which covers them all. */
+  /** The Track it's about, or null for a Nudge that isn't tied to one, such as the weekly summary. */
   track: Track | null;
   /** What to tell the job seeker, in Markdown. */
   message: string;
@@ -32,13 +44,36 @@ export interface TrackNudgeInput extends TrackSummary {
   pastWeek: PastWeek | null;
 }
 
-/** The Nudges to send on `today`, from each Track's summary. The Monday summary, if any, comes first. */
-export function nudgesFor(tracks: TrackNudgeInput[], today: LocalDate): Nudge[] {
+/** Everything the Nudge rules look at. */
+export interface NudgeInput {
+  tracks: TrackNudgeInput[];
+  /** Going Events that are over and whose Event Debrief isn't filled in. */
+  pendingDebriefs: Event[];
+  milestones: MilestoneStatus[];
+  eventDiscovery: DiscoveryStatus;
+  jobDiscovery: DiscoveryStatus;
+}
+
+/**
+ * The Nudges to send on `today`: pending Event Debriefs first, then the Monday summary, due
+ * Milestones, the Commitment Nudges and stale discovery.
+ */
+export function nudgesFor(
+  { tracks, pendingDebriefs, milestones, eventDiscovery, jobDiscovery }: NudgeInput,
+  today: LocalDate,
+): Nudge[] {
   const nudges: Nudge[] = [];
+  // A pending Event Debrief blocks the dashboard, so it leads the notification even on a Monday.
+  if (pendingDebriefs.length > 0) {
+    nudges.push({ kind: "debriefPending", track: "networking", message: debriefPendingMessage(pendingDebriefs) });
+  }
   if (weekContaining(today).start === today) {
     const summary = weeklySummaryMessage(tracks);
     if (summary) nudges.push({ kind: "weeklySummary", track: null, message: summary });
   }
+  // A Milestone isn't tied to one Track: the Pivot Checkpoint covers the whole job hunt.
+  const due = milestones.filter((m) => m.due);
+  if (due.length > 0) nudges.push({ kind: "milestoneDue", track: null, message: milestoneDueMessage(due, today) });
   for (const { track, progress } of tracks) {
     if (!progress) continue;
     const behind = isBehindPace(progress, today);
@@ -49,6 +84,18 @@ export function nudgesFor(tracks: TrackNudgeInput[], today: LocalDate): Nudge[] 
     } else if (behind) {
       nudges.push({ kind: "behindPace", track, message: behindPaceMessage(track, progress, daysLeft) });
     }
+  }
+  const staleDiscovery: [DiscoveryStatus, Track, string, string][] = [
+    [eventDiscovery, "networking", "events", "New ones pop up all the time. Hit **Find events** on the dashboard."],
+    [jobDiscovery, "application", "Job Leads", "The good ones go fast. Hit **Find jobs** on the dashboard."],
+  ];
+  // Discovery that has never run counts as stale too.
+  for (const [status, track, noun, nudge] of staleDiscovery) {
+    if (!status.isStale) continue;
+    const when = status.lastRunAt === null
+      ? `You haven't looked for ${noun} yet.`
+      : `It's been over a week since you last looked for ${noun}.`;
+    nudges.push({ kind: "staleDiscovery", track, message: `${when} ${nudge}` });
   }
   return nudges;
 }
@@ -73,6 +120,21 @@ function halfwayMessage(track: Track, progress: Progress, behind: boolean, daysL
     ? "Halfway through the month and a little light. Nothing a good second half can't fix."
     : "Halfway through the month and right on track. Look at you, being consistent.";
   return `${standing(track, progress, daysLeft)} ${verdict}`;
+}
+
+function debriefPendingMessage(events: Event[]): string {
+  const waiting = events.length === 1 ? "Its Event Debrief is" : "Their Event Debriefs are";
+  return `**How did ${listOf(events.map((e) => e.name))} go?** ${waiting} waiting on the dashboard. Two minutes, tops.`;
+}
+
+function milestoneDueMessage(milestones: MilestoneStatus[], today: LocalDate): string {
+  const lines = milestones.map((m) => {
+    const late = daysBetween(m.date, today);
+    const when = late === 0 ? "is due today" : `was due ${plural(late, "day")} ago`;
+    return `The **${MILESTONE_NAMES[m.kind]}** ${when}.`;
+  });
+  const ask = milestones.length === 1 ? "Mark it hit or give it a new date" : "Mark each one hit or give it a new date of its own";
+  return [...lines, `${ask} on the dashboard. A new date never costs you a Streak.`].join(" ");
 }
 
 /** The Monday summary, one line per Track with a past week, or null if no Track has one. */
@@ -102,6 +164,11 @@ function weeklySummaryMessage(tracks: TrackNudgeInput[]): string | null {
 /** Where a Track stands, such as "**Application:** 1 of 4 applications so far, 3 days left." */
 function standing(track: Track, { done, target }: Progress, daysLeft: number): string {
   return `**${TRACK_NAMES[track]}:** ${done} of ${target} ${TRACK_ACTIONS[track]} so far, ${plural(daysLeft, "day")} left.`;
+}
+
+/** "A", "A and B", or "A, B and C". */
+function listOf(items: string[]): string {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
 /** "1 day" or "3 days". */

@@ -1,5 +1,5 @@
 // Pure game logic: plain data in, plain data out, no file or network access.
-// The server, the dashboard and the Nudge Action all call `evaluate`,
+// The server, the dashboard and the daily Nudge task all call `evaluate`,
 // so they always agree on Streaks, progress and Achievements.
 
 import {
@@ -177,7 +177,7 @@ export interface Evaluation {
   applications: ListedApplication[];
   /** Job Leads not applied to yet, in the order they were added. */
   jobLeads: JobLead[];
-  /** The Nudges for the Nudge Action to post today, or none when there's nothing to act on. */
+  /** Today's Nudges for the notification and the "This week" panel, or none when there's nothing to act on. */
   nudges: Nudge[];
 }
 
@@ -313,6 +313,8 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       contactsMet: state.contacts.filter((c) => c.eventId === e.id),
     }));
   const pendingDebriefs = events.filter((e) => isDebriefPending(e, today));
+  const eventDiscovery = discoveryStatus(state.eventsLastDiscoveredAt, now);
+  const jobDiscovery = discoveryStatus(state.jobsLastDiscoveredAt, now);
   const conversations = [...state.conversations].sort((a, b) => b.date.localeCompare(a.date));
 
   const contactsById = new Map(state.contacts.map((c) => [c.id, c]));
@@ -347,15 +349,21 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     achievements,
     events,
     pendingDebriefs,
-    eventDiscovery: discoveryStatus(state.eventsLastDiscoveredAt, now),
-    jobDiscovery: discoveryStatus(state.jobsLastDiscoveredAt, now),
+    eventDiscovery,
+    jobDiscovery,
     pushDaysProblem: state.pushDays.ok ? null : state.pushDays.problem,
     contacts,
     conversations,
     applications,
     jobLeads: state.jobLeads,
     nudges: nudgesFor(
-      summaries.map((s) => ({ ...s.summary, pastWeek: s.pastWeek })),
+      {
+        tracks: summaries.map((s) => ({ ...s.summary, pastWeek: s.pastWeek })),
+        pendingDebriefs,
+        milestones,
+        eventDiscovery,
+        jobDiscovery,
+      },
       today,
     ),
   };
