@@ -1374,8 +1374,13 @@ describe("evaluate", () => {
       return dates.map((date, i) => application({ id: `app-${i}`, appliedOn: date, statusChangedOn: date }));
     }
 
+    /** Discovery that a test leaves at never run counts as run at `instant`, so only the discovery tests see its Nudges. */
     function nudgesOn(state: JobHuntState, instant: string) {
-      return evaluate(state, new Date(instant)).nudges;
+      const discovered = {
+        eventsLastDiscoveredAt: state.eventsLastDiscoveredAt ?? instant,
+        jobsLastDiscoveredAt: state.jobsLastDiscoveredAt ?? instant,
+      };
+      return evaluate({ ...state, ...discovered }, new Date(instant)).nudges;
     }
 
     describe("behind pace", () => {
@@ -1523,7 +1528,7 @@ describe("evaluate", () => {
         expect(summaryOn(state, "2026-11-30T03:00:00Z")).toBeUndefined();
       });
 
-      it("comes before the day's other Nudges", () => {
+      it("comes before the Commitment Nudges", () => {
         const networkFourAMonth = { track: "networking" as const, target: 4, period: "month" as const, startsOn: "2026-11-01" };
         const state = jobHunt({ commitments: [applyFourAWeek, networkFourAMonth], applications: appliedOn("2026-11-24") });
 
@@ -1543,6 +1548,156 @@ describe("evaluate", () => {
         const startedToday = { ...applyFourAWeek, startsOn: "2026-11-30" };
 
         expect(summaryOn(jobHunt({ commitments: [startedToday] }), monday)).toBeUndefined();
+      });
+    });
+
+    describe("pending Event Debrief", () => {
+      // Tuesday 1 December 2026: the Event on 24 November is over.
+      const tuesday = "2026-12-01T12:00:00Z";
+
+      it("nudges when an Event the job seeker was going to needs its Event Debrief", () => {
+        const state = jobHunt({ events: [event({ status: "going" })] });
+
+        const nudges = nudgesOn(state, tuesday);
+
+        expect(nudges).toEqual([expect.objectContaining({ kind: "debriefPending", track: "networking" })]);
+        expect(nudges[0].message).toContain("Tampa JS Meetup");
+      });
+
+      it("rolls several pending Event Debriefs into one Nudge that names each", () => {
+        const state = jobHunt({
+          events: [
+            event({ status: "going" }),
+            event({ id: "pydata", name: "PyData Tampa", startsAt: "2026-11-25T18:00", status: "going" }),
+            event({ id: "devs", name: "Devs Who Brunch", startsAt: "2026-11-28T11:00", status: "going" }),
+          ],
+        });
+
+        const nudges = nudgesOn(state, tuesday);
+
+        expect(nudges).toHaveLength(1);
+        expect(nudges[0].message).toContain("Tampa JS Meetup, PyData Tampa and Devs Who Brunch");
+      });
+
+      it("doesn't nudge once the Event Debrief is filled in, or for an Event that isn't over", () => {
+        const state = jobHunt({
+          events: [
+            event({ status: "going", debrief: debrief() }),
+            event({ id: "later", startsAt: "2026-12-01T18:30", status: "going" }),
+          ],
+        });
+
+        expect(nudgesOn(state, tuesday)).toEqual([]);
+      });
+    });
+
+    describe("due Milestone", () => {
+      // Tuesday 1 December 2026.
+      const tuesday = "2026-12-01T12:00:00Z";
+
+      it("nudges on the day a Milestone is due", () => {
+        const state = jobHunt({ milestones: [{ kind: "mvp", targetDate: "2026-12-01" }] });
+
+        const nudges = nudgesOn(state, tuesday);
+
+        expect(nudges).toEqual([expect.objectContaining({ kind: "milestoneDue", track: null })]);
+        expect(nudges[0].message).toContain("MVP Milestone");
+        expect(nudges[0].message).toContain("today");
+      });
+
+      it("keeps nudging, in one Nudge, about Milestones past due", () => {
+        const state = jobHunt({
+          milestones: [
+            { kind: "mvp", targetDate: "2026-11-20", reschedules: [{ date: "2026-11-28", note: null, rescheduledOn: "2026-11-20" }] },
+            { kind: "pivotCheckpoint", targetDate: "2026-11-30" },
+          ],
+        });
+
+        const nudges = nudgesOn(state, tuesday);
+
+        expect(nudges).toHaveLength(1);
+        expect(nudges[0].message).toContain("MVP Milestone** was due 3 days ago");
+        expect(nudges[0].message).toContain("Pivot Checkpoint** was due 1 day ago");
+      });
+
+      it("doesn't nudge about a Milestone that's hit or not due yet", () => {
+        const state = jobHunt({
+          milestones: [
+            { kind: "mvp", targetDate: "2026-11-20", hitOn: "2026-11-22" },
+            { kind: "firstUser", targetDate: "2026-12-02" },
+          ],
+        });
+
+        expect(nudgesOn(state, tuesday)).toEqual([]);
+      });
+    });
+
+    describe("stale discovery", () => {
+      // Tuesday 1 December 2026, 12:00 UTC.
+      const tuesday = "2026-12-01T12:00:00Z";
+
+      it("nudges when Event discovery last ran more than 7 days ago", () => {
+        const state = jobHunt({ eventsLastDiscoveredAt: "2026-11-23T09:00:00Z", jobsLastDiscoveredAt: tuesday });
+
+        const nudges = nudgesOn(state, tuesday);
+
+        expect(nudges).toEqual([expect.objectContaining({ kind: "staleDiscovery", track: "networking" })]);
+        expect(nudges[0].message).toContain("Find events");
+      });
+
+      it("nudges when Job Lead discovery last ran more than 7 days ago", () => {
+        const state = jobHunt({ eventsLastDiscoveredAt: tuesday, jobsLastDiscoveredAt: "2026-11-20T09:00:00Z" });
+
+        const nudges = nudgesOn(state, tuesday);
+
+        expect(nudges).toEqual([expect.objectContaining({ kind: "staleDiscovery", track: "application" })]);
+        expect(nudges[0].message).toContain("Find jobs");
+      });
+
+      it("doesn't nudge about discovery that ran within the past 7 days", () => {
+        const state = jobHunt({
+          eventsLastDiscoveredAt: "2026-11-24T13:00:00Z",
+          jobsLastDiscoveredAt: "2026-11-30T09:00:00Z",
+        });
+
+        expect(nudgesOn(state, tuesday)).toEqual([]);
+      });
+
+      it("nudges about discovery that has never run", () => {
+        const nudges = evaluate(jobHunt(), new Date(tuesday)).nudges;
+
+        expect(nudges).toEqual([
+          expect.objectContaining({ kind: "staleDiscovery", track: "networking" }),
+          expect.objectContaining({ kind: "staleDiscovery", track: "application" }),
+        ]);
+        expect(nudges[0].message).toContain("haven't looked for events yet");
+        expect(nudges[1].message).toContain("haven't looked for Job Leads yet");
+      });
+    });
+
+    describe("all together", () => {
+      it("sends every rule's Nudges in one list, pending Event Debriefs first and stale discovery last", () => {
+        // Monday 30 November 2026, with something for every rule. Late in the month, with no Networking done.
+        const networkFourAMonth = { track: "networking" as const, target: 4, period: "month" as const, startsOn: "2026-11-01" };
+        const state = jobHunt({
+          commitments: [applyFourAWeek, networkFourAMonth],
+          applications: appliedOn("2026-11-24"),
+          events: [event({ status: "going" })],
+          milestones: [{ kind: "mvp", targetDate: "2026-11-30" }],
+          eventsLastDiscoveredAt: "2026-11-01T09:00:00Z",
+          jobsLastDiscoveredAt: "2026-11-01T09:00:00Z",
+        });
+
+        const kinds = nudgesOn(state, "2026-11-30T12:00:00Z").map((n) => `${n.kind}:${n.track}`);
+
+        expect(kinds).toEqual([
+          "debriefPending:networking",
+          "weeklySummary:null",
+          "milestoneDue:null",
+          "behindPace:networking",
+          "staleDiscovery:networking",
+          "staleDiscovery:application",
+        ]);
       });
     });
   });
