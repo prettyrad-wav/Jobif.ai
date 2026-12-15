@@ -7,14 +7,15 @@ The UI decisions for the rebuild, to work from when making wireframes. Terms fol
 - **Phone first.** Most job seekers will use Jobif.ai on their phones, and the whole app must work there. Desktop gets the same screens, with the bottom nav becoming a left sidebar.
 - **Two passes in Figma (free plan).**
   1. Low-fi: every screen as boxes and labels, to settle layout and flows. Keep it short, so no time goes into polishing a screen that later gets cut.
-  2. Hi-fi: the core screens plus a small style guide (colors, type, spacing, Mantine theme settings). Core screens: Home, Networking → Events, Jobs → Applications, Project, and the + forms. Other screens reuse the style guide.
-- **Design with Mantine's components** (and `@mantine/charts` for graphs), using a Mantine Figma kit, so what's designed is what can be built.
+  2. Hi-fi: the core screens plus a small style guide (colors, type, spacing, radius). Core screens: Home, Networking → Events, Jobs → Applications, Project, and the + forms. Other screens reuse the style guide.
+- **Design with standard components, built later in Mantine.** Figma has no Mantine library, so designs use common component patterns styled from the brand tokens, and Mantine's theme is set to match the design (with `@mantine/charts` for graphs).
 - **Assets to collect:** logo, default avatar, Achievement trophy art.
 - **Forms:** full forms, but only the essential fields are required. Save once those are filled. Everything else can be edited later.
 
 ## Header (every screen)
 
 - Jobif.ai logo on the left.
+- Search icon on the right: find other Jobif.ai users by name or username to add them as Friends.
 - **+** on the right: a small menu with Add Contact, Add Event, Log Conversation, Log Application. Each opens its full form.
 - 🔔 notification bell on the right: all Notifications, most recent first.
 

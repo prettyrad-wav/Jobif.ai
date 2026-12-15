@@ -90,7 +90,7 @@ The required check-in after an Event the job seeker was going to: whether they a
 _Avoid_: Survey, follow-up form
 
 **Contact**:
-A person the job seeker met while networking, at an Event or in a Conversation, with how to reach them and where they met.
+A person the job seeker knows from their job hunt: met at an Event, in a Conversation, or through an Application, with how to reach them and where they came from.
 _Avoid_: Lead
 
 **Conversation**:
@@ -130,7 +130,7 @@ _Avoid_: Ghosted
 ## Engagement
 
 **Notification**:
-Something the app tells the job seeker, listed in their notifications and also sent as a push notification if they allow that kind. Its kinds are Reminders, Achievements (including hitting a Milestone), Friends (requests, Invites and Shared Job Leads) and Discovery (new Job Leads found).
+Something the app tells the job seeker, listed in their notifications and also sent as a push notification if they allow that kind. Its kinds are Reminders, Achievements (including hitting a Milestone), Friends (requests, Invites and Shared Job Leads) and Discovery (new Job Leads and Events found).
 _Avoid_: Alert, Nudge
 
 **Reminder**:
@@ -138,7 +138,7 @@ A Notification asking the job seeker to act, such as falling behind a Commitment
 _Avoid_: Nudge, alert
 
 **Discovery**:
-Finding new Job Leads that match the job seeker's Job Goals from job listing sources. It runs automatically every day, without AI.
+Finding what's new for the job seeker: Job Leads that match their Job Goals, from job listing sources, and Events newly added near them. It runs automatically every day, without AI.
 _Avoid_: Scraping
 
 **AI Ranking**:
