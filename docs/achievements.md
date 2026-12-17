@@ -17,14 +17,14 @@ Each Achievement is its own trophy, with no levels. "Source" says whether the tr
 | Achievement | Earned when | Source |
 |---|---|---|
 | Showed Up | First Event attended (confirmed in an Event Debrief) | self-reported |
-| Hello, World | First Contact recorded | self-reported |
+| Hello, World | First Contact met at an Event or in a Conversation (Contacts added only through an Application don't count) | self-reported |
 | In The Wild | First Conversation logged (one-on-one, outside an Event) | self-reported |
 | They Wrote Back | First Contact marked as having reached out to you | self-reported |
 | Regular (5) | 5 Events attended | self-reported |
 | Regular (10) | 10 Events attended | self-reported |
 | Regular (25) | 25 Events attended | self-reported |
 
-## Application Track
+## Job Search Track
 
 | Achievement | Earned when | Source |
 |---|---|---|
@@ -43,10 +43,10 @@ Each Achievement is its own trophy, with no levels. "Source" says whether the tr
 
 | Achievement | Earned when | Source |
 |---|---|---|
-| First Solve | First Blind 75 problem checked off | self-reported |
-| Category Cleared | Every problem in one Blind 75 category done (one Achievement per category) | self-reported |
-| Halfway There | 38 of 75 done | self-reported |
-| Blind 75 | All 75 done | self-reported |
+| First Solve | First NeetCode 150 problem checked off | self-reported |
+| Category Cleared | Every problem in one NeetCode 150 category done (one Achievement per category) | self-reported |
+| Halfway There | 75 of 150 done | self-reported |
+| NeetCode 150 | All 150 done | self-reported |
 
 ## Streaks (any Track)
 

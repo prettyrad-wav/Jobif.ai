@@ -1,3 +1,7 @@
+---
+status: superseded by ADR 0004
+---
+
 # Nudges are local desktop notifications, not a GitHub Action
 
 Nudges are shown as macOS desktop notifications by a daily background task on the job seeker's own computer, and in a "This week" panel on the dashboard. This replaces the scheduled GitHub Action that ADR 0001 planned. The Action could only see data that had been pushed to GitHub, so every Nudge would have been stale unless the job seeker pushed by hand after each change. Pushing automatically fails without a stored git login, which bootcamp students often don't have. The daily task runs where the data already lives, so it needs no syncing, no token secret and no extra app. v1 supports macOS only.
