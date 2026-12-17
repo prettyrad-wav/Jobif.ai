@@ -37,7 +37,7 @@ A user-set target number of actions per Period on a Track, such as "apply to 7 j
 _Avoid_: Goal, quota
 
 **Period**:
-The repeating window, a week or a month, that a Commitment is measured over.
+The repeating window that a Commitment is measured over. The Networking Track's Period is a month; every other Track's is a week. The job seeker doesn't choose it.
 
 **Streak**:
 The number of consecutive Periods in which a Commitment was met. Streaks count Periods, never days.
@@ -70,8 +70,14 @@ _Avoid_: Badge, trophy
 ## Networking
 
 **Event**:
-An in-person tech networking event at a real venue; online events are not Events. Events are shared: one added by any job seeker is visible to every job seeker within their chosen distance of it, who may each mark it as going.
+An in-person tech networking event at a real venue; online events are not Events. Most Events are Public Events, shared by every job seeker, who may each mark one as going. Only the job seeker who added an Event can change it, and once anyone else is going it can be cancelled but not deleted.
 _Avoid_: Meetup (one source among many)
+
+**Public Event**:
+An Event in the shared pool, which every job seeker can see if it's within their chosen distance. Every Event added by hand is Public.
+
+**Private Event**:
+An Event only one job seeker can see: one their AI Search found that they haven't marked as going yet. Marking it as going makes it Public.
 
 **Friend**:
 Another job seeker connected to this one by a request the other accepted. Friends see which Events each other are going to, and only Friends can be sent Events or Job Leads.
@@ -90,7 +96,7 @@ The required check-in after an Event the job seeker was going to: whether they a
 _Avoid_: Survey, follow-up form
 
 **Contact**:
-A person the job seeker knows from their job hunt: met at an Event, in a Conversation, or through an Application, with how to reach them and where they came from.
+A person the job seeker knows from their job hunt: met at an Event, in a Conversation, or through an Application, with how to reach them and where they came from. Deleting a Contact erases their details but keeps the Conversations with them.
 _Avoid_: Lead
 
 **Conversation**:
@@ -145,4 +151,4 @@ _Avoid_: Scraping
 Ordering the job seeker's Job Leads by how well each fits their experience, with a reason for each, using their own AI key. It only reads results Discovery already found and never searches the web. By default it runs only when asked. The job seeker can instead have it run after each Discovery, which happens only if they've used the app in the last 7 days.
 
 **AI Search**:
-A web search for Events or Job Leads that the job seeker starts by hand, using their own AI key. Its results are kept apart from Discovery's and are flagged as possibly stale after a while. An Event it finds joins the city's shared Events only once the job seeker marks it as going.
+A web search for Events or Job Leads that the job seeker starts by hand, using their own AI key. Its results are kept apart from Discovery's and are flagged as possibly stale after a while. An Event it finds is a Private Event until the job seeker marks it as going.
