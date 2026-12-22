@@ -3,27 +3,15 @@
   "version": "0.0.1",
   "description": "A game layer over the job hunt for new developers.",
   "type": "module",
-  "bin": {
-    "jobif": "dist/cli/index.js"
-  },
-  "files": [
-    "dist"
-  ],
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && vite build",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p client/tsconfig.json",
-    "test": "vitest run",
-    "dev:client": "vite"
+    "test": "vitest run"
   },
   "dependencies": {
-    "express": "^5.3.0",
-    "open": "^11.0.4"
   },
   "devDependencies": {
-    "@types/express": "^5.0.6",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
