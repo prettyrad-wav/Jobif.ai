@@ -238,7 +238,7 @@ Each slice is a GitHub issue; the blocked-by links on GitHub are the source of t
 
 ### Milestone: PWA: solo
 
-1. #39 Delete the local-first code
+*1. #39 Delete the local-first code
 2. #67 Adapt the shared rules to the PWA glossary (prefactor)
 3. #40 App shell with sign-in
 4. #68 Deployed, installable PWA

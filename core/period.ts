@@ -8,8 +8,6 @@ export type LocalDate = string;
 /** How long a Period is: a Monday-to-Sunday week, or a calendar month. */
 export type PeriodKind = "week" | "month";
 
-export const PERIOD_KINDS: readonly PeriodKind[] = ["week", "month"];
-
 export interface Period {
   start: LocalDate;
   end: LocalDate;

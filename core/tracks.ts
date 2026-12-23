@@ -1,11 +1,14 @@
-// The Tracks: the parallel areas of the job hunt, and how each one is named on screen.
+// The Tracks: the parallel areas of the job hunt, how each one is named on screen, and the Period
+// its Commitment is measured over.
 
-export type Track = "project" | "networking" | "application" | "interviewPrep";
+import type { PeriodKind } from "./period.ts";
+
+export type Track = "project" | "networking" | "jobSearch" | "interviewPrep";
 
 export const TRACKS: readonly Track[] = [
   "project",
   "networking",
-  "application",
+  "jobSearch",
   "interviewPrep",
 ];
 
@@ -13,7 +16,7 @@ export const TRACKS: readonly Track[] = [
 export const TRACK_NAMES: Record<Track, string> = {
   project: "Project",
   networking: "Networking",
-  application: "Application",
+  jobSearch: "Job Search",
   interviewPrep: "Interview Prep",
 };
 
@@ -21,6 +24,14 @@ export const TRACK_NAMES: Record<Track, string> = {
 export const TRACK_ACTIONS: Record<Track, string> = {
   project: "Push-days",
   networking: "Events or Conversations",
-  application: "applications",
+  jobSearch: "applications",
   interviewPrep: "problems",
+};
+
+/** The Period each Track's Commitment is measured over. The job seeker doesn't choose it. */
+export const TRACK_PERIODS: Record<Track, PeriodKind> = {
+  project: "week",
+  networking: "month",
+  jobSearch: "week",
+  interviewPrep: "week",
 };

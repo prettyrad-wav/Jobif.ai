@@ -28,7 +28,7 @@ import {
   type Period,
   type PeriodKind,
 } from "./period.ts";
-import { TRACKS, type Track } from "./tracks.ts";
+import { TRACK_PERIODS, TRACKS, type Track } from "./tracks.ts";
 
 /** A Blind 75 problem the job seeker checked off. */
 export interface SolvedProblem {
@@ -208,14 +208,13 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     // Falls back to the first Commitment only if the clock has gone back before it started.
     const current = currentCommitment(history, today) ?? history[0];
     const upcoming = history.find((c) => c.startsOn > today);
-    const upcomingCommitment = upcoming
-      ? { target: upcoming.target, period: upcoming.period, startsOn: upcoming.startsOn }
-      : null;
+    const upcomingCommitment = upcoming ? { target: upcoming.target, startsOn: upcoming.startsOn } : null;
+    const kind = TRACK_PERIODS[track];
 
     // When the Project Track's Push-days couldn't be read from GitHub, it shows its Commitment but
     // no progress or Streak: with nothing counted, every Period would look missed. Its weeks count
     // as missed for Full House, since none can be confirmed as met.
-    const ended = endedPeriods(history, today);
+    const ended = endedPeriods(history, kind, today);
     if (track === "project" && !state.pushDays.ok) {
       return {
         summary: { track, commitment: current, progress: null, streak: null, upcomingCommitment },
@@ -227,9 +226,9 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
 
     const dates = actionDates(state, track, timeZone);
     const doneIn = (period: Period) => dates.filter((date) => isInPeriod(date, period)).length;
-    const currentPeriod = periodContaining(today, current.period);
+    const currentPeriod = periodContaining(today, kind);
     const progress: Progress = {
-      period: current.period,
+      period: kind,
       periodStart: currentPeriod.start,
       periodEnd: currentPeriod.end,
       done: doneIn(currentPeriod),
@@ -242,7 +241,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     const pastWeekPeriod = weekContaining(addDays(today, -7));
     const pastCommitment = currentCommitment(history, pastWeekPeriod.start);
     const pastWeek = pastCommitment
-      ? { done: doneIn(pastWeekPeriod), target: pastCommitment.period === "week" ? pastCommitment.target : null }
+      ? { done: doneIn(pastWeekPeriod), target: kind === "week" ? pastCommitment.target : null }
       : null;
 
     const { streak, records } = judgeStreak(ended, doneIn);
@@ -435,14 +434,14 @@ interface JudgedPeriod {
  * Each Commitment covers its Periods from `startsOn` up to where the next Commitment starts.
  * A Period is judged only once it has ended, so the one containing `today` is never included.
  */
-function endedPeriods(history: Commitment[], today: LocalDate): JudgedPeriod[] {
+function endedPeriods(history: Commitment[], kind: PeriodKind, today: LocalDate): JudgedPeriod[] {
   const result: JudgedPeriod[] = [];
   history.forEach((commitment, i) => {
     const nextStartsOn = history[i + 1]?.startsOn;
-    let period = periodContaining(commitment.startsOn, commitment.period);
+    let period = periodContaining(commitment.startsOn, kind);
     while (period.end < today && (nextStartsOn === undefined || period.end < nextStartsOn)) {
-      result.push({ period, kind: commitment.period, target: commitment.target });
-      period = nextPeriod(period, commitment.period);
+      result.push({ period, kind, target: commitment.target });
+      period = nextPeriod(period, kind);
     }
   });
   return result;
@@ -460,7 +459,7 @@ function actionDates(state: JobHuntState, track: Track, timeZone: string): Local
       return [...state.events.filter(isAttended).map(eventDate), ...state.conversations.map((c) => c.date)];
     case "project":
       return state.pushDays.ok ? state.pushDays.dates : [];
-    case "application":
+    case "jobSearch":
       // `appliedOn` is already a date in their zone. Every Application sent counts, whatever its status now.
       return state.applications.map((a) => a.appliedOn);
   }

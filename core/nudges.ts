@@ -87,7 +87,7 @@ export function nudgesFor(
   }
   const staleDiscovery: [DiscoveryStatus, Track, string, string][] = [
     [eventDiscovery, "networking", "events", "New ones pop up all the time. Hit **Find events** on the dashboard."],
-    [jobDiscovery, "application", "Job Leads", "The good ones go fast. Hit **Find jobs** on the dashboard."],
+    [jobDiscovery, "jobSearch", "Job Leads", "The good ones go fast. Hit **Find jobs** on the dashboard."],
   ];
   // Discovery that has never run counts as stale too.
   for (const [status, track, noun, nudge] of staleDiscovery) {
@@ -107,7 +107,7 @@ export function nudgesFor(
 const BEHIND_PACE_JABS: Record<Track, string> = {
   project: "Your project repo is starting to wonder if you two are still a thing.",
   networking: "Your name tag is gathering dust.",
-  application: "Those job posts won't apply to themselves. (We checked.)",
+  jobSearch: "Those job posts won't apply to themselves. (We checked.)",
   interviewPrep: "The Blind 75 aren't going to solve themselves.",
 };
 
@@ -161,7 +161,7 @@ function weeklySummaryMessage(tracks: TrackNudgeInput[]): string | null {
   return ["Here's how last week went:", "", ...lines, "", closer].join("\n");
 }
 
-/** Where a Track stands, such as "**Application:** 1 of 4 applications so far, 3 days left." */
+/** Where a Track stands, such as "**Job Search:** 1 of 4 applications so far, 3 days left." */
 function standing(track: Track, { done, target }: Progress, daysLeft: number): string {
   return `**${TRACK_NAMES[track]}:** ${done} of ${target} ${TRACK_ACTIONS[track]} so far, ${plural(daysLeft, "day")} left.`;
 }

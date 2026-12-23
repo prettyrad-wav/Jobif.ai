@@ -21,7 +21,7 @@ export interface Application {
   role: string;
   /** The job posting, if there's a link to it. */
   url: string | null;
-  /** The day it was applied, in the job seeker's time zone. This is what counts toward the Application Commitment. */
+  /** The day it was applied, in the job seeker's time zone. This is what counts toward the Job Search Commitment. */
   appliedOn: LocalDate;
   status: SetStatus;
   /**

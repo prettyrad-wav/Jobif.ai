@@ -1,5 +1,5 @@
 // Achievements: permanent awards, each one separate, with no levels. The full list and
-// triggers are in docs/achievements.md. So far this has the Project, Networking, Application,
+// triggers are in docs/achievements.md. So far this has the Project, Networking, Job Search,
 // Interview Prep and Streak ones.
 
 import type { Application } from "./applications.ts";
@@ -153,7 +153,7 @@ const ACHIEVEMENTS: readonly Achievement[] = [
     id: "shotTaken",
     name: "Shot Taken",
     description: "Send your first Application.",
-    track: "application",
+    track: "jobSearch",
     isEarned: (facts) => facts.applications.length >= 1,
   },
   volumeAchievement(10),
@@ -164,14 +164,14 @@ const ACHIEVEMENTS: readonly Achievement[] = [
     id: "warmIntro",
     name: "Warm Intro",
     description: "Send an Application with a Referral: a Contact who led you to it.",
-    track: "application",
+    track: "jobSearch",
     isEarned: (facts) => facts.applications.some((a) => a.referralContactId !== null),
   },
   {
     id: "callback",
     name: "Callback",
     description: "Get an Application to Interviewing.",
-    track: "application",
+    track: "jobSearch",
     // An Application that jumped straight to an Offer got a callback too. One that went on to be
     // Rejected has already earned this, since Achievements are recorded as soon as they're earned.
     isEarned: (facts) => facts.applications.some((a) => a.status === "interviewing" || a.status === "offer"),
@@ -180,21 +180,21 @@ const ACHIEVEMENTS: readonly Achievement[] = [
     id: "thickSkin",
     name: "Thick Skin",
     description: "Have 10 Applications Rejected. Rejection is part of the process.",
-    track: "application",
+    track: "jobSearch",
     isEarned: (facts) => facts.applications.filter((a) => a.status === "rejected").length >= 10,
   },
   {
     id: "offer",
     name: "Offer!",
     description: "Get an Application to Offer.",
-    track: "application",
+    track: "jobSearch",
     isEarned: (facts) => facts.applications.some((a) => a.status === "offer"),
   },
   {
     id: "hired",
     name: "Hired",
     description: "Accept an Offer. The final Achievement.",
-    track: "application",
+    track: "jobSearch",
     isEarned: (facts) => facts.applications.some((a) => a.status === "offer" && a.offerAccepted),
   },
   {
@@ -264,7 +264,7 @@ function volumeAchievement(needed: number): Achievement {
     id: `volume${needed}`,
     name: `Volume (${needed})`,
     description: `Send ${needed} Applications.`,
-    track: "application",
+    track: "jobSearch",
     isEarned: (facts) => facts.applications.length >= needed,
   };
 }
