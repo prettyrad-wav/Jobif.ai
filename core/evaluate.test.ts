@@ -87,9 +87,9 @@ function contact(overrides: Partial<Contact> = {}): Contact {
   };
 }
 
-/** A Conversation with no Contact linked, unless `overrides` says otherwise. */
+/** A Conversation with Ada, unless `overrides` says otherwise. */
 function conversation(overrides: Partial<Conversation> = {}): Conversation {
-  return { id: "coffee", who: "Grace Hopper", date: "2026-11-20", notes: "", contactId: null, ...overrides };
+  return { id: "coffee", contactId: "ada", date: "2026-11-20", notes: "", ...overrides };
 }
 
 /** The Achievement with `id`, as `evaluate` reports it at `now`. */
