@@ -43,7 +43,6 @@ export function parseNewConversation(body: any, contacts: readonly Contact[], to
   if (!isLocalDate(date)) errors.push("Enter the date of the Conversation.");
   else if (date > today) errors.push("Log a Conversation once it has happened, not before.");
 
-  // `contact` is null only when there's an error, but checking it here tells TypeScript so.
   if (contact === null || errors.length > 0) return { ok: false, errors };
   const notes = typeof body?.notes === "string" ? body.notes.trim() : "";
   return { ok: true, conversation: { contact, date, notes } };

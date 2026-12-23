@@ -1,5 +1,5 @@
 // Pure game logic: plain data in, plain data out, no file or network access.
-// The server, the dashboard and the daily Nudge task all call `evaluate`,
+// The browser and the daily evaluation both call `evaluate`,
 // so they always agree on Streaks, progress and Achievements.
 
 import {
@@ -10,13 +10,11 @@ import {
 } from "./achievements.ts";
 import { applicationStatus, type Application, type ApplicationStatus, type JobLead } from "./applications.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
-import { discoveryStatus, type DiscoveryStatus } from "./discovery.ts";
 import type { Contact } from "./contacts.ts";
 import type { Conversation } from "./conversations.ts";
 import { eventDate, googleCalendarUrl, isAttended, isDebriefPending, isPast, type Event } from "./events.ts";
 import { milestoneStatuses, type Milestone, type MilestoneStatus } from "./milestones.ts";
 import { isNeetCode150Problem, NEETCODE_150, problemUrl } from "./neetcode150.ts";
-import { nudgesFor, type Nudge, type PastWeek } from "./nudges.ts";
 import {
   addDays,
   isInPeriod,
@@ -28,6 +26,7 @@ import {
   type Period,
   type PeriodKind,
 } from "./period.ts";
+import { remindersFor, type PastWeek, type Reminder } from "./reminders.ts";
 import { TRACK_PERIODS, TRACKS, type Track } from "./tracks.ts";
 
 /** A NeetCode 150 problem the job seeker checked off. */
@@ -65,10 +64,6 @@ export interface JobHuntState {
   jobLeads: JobLead[];
   /** The Achievements recorded as earned so far. */
   achievements: EarnedAchievement[];
-  /** When Event discovery last ran, as an ISO timestamp, or null if it never has. */
-  eventsLastDiscoveredAt: string | null;
-  /** When Job Lead discovery last ran, as an ISO timestamp, or null if it never has. */
-  jobsLastDiscoveredAt: string | null;
   pushDays: PushDays;
 }
 
@@ -163,10 +158,6 @@ export interface Evaluation {
   events: ListedEvent[];
   /** Going Events whose date has passed and whose Event Debrief isn't filled in. The dashboard blocks until there are none. */
   pendingDebriefs: ListedEvent[];
-  /** When Event discovery last ran, and whether to remind the job seeker to run it again. */
-  eventDiscovery: DiscoveryStatus;
-  /** When Job Lead discovery last ran, and whether to remind the job seeker to run it again. */
-  jobDiscovery: DiscoveryStatus;
   /** Why the Project Track's Push-days couldn't be read, such as no linked repo, or null if they were. */
   pushDaysProblem: string | null;
   /** Every Contact, by name. */
@@ -177,8 +168,8 @@ export interface Evaluation {
   applications: ListedApplication[];
   /** Job Leads not applied to yet, in the order they were added. */
   jobLeads: JobLead[];
-  /** Today's Nudges for the notification and the "This week" panel, or none when there's nothing to act on. */
-  nudges: Nudge[];
+  /** Today's Reminders, or none when there's nothing to act on. */
+  reminders: Reminder[];
 }
 
 export function evaluate(state: JobHuntState, now: Date): Evaluation {
@@ -313,8 +304,6 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       contactsMet: state.contacts.filter((c) => c.eventId === e.id),
     }));
   const pendingDebriefs = events.filter((e) => isDebriefPending(e, today));
-  const eventDiscovery = discoveryStatus(state.eventsLastDiscoveredAt, now);
-  const jobDiscovery = discoveryStatus(state.jobsLastDiscoveredAt, now);
   const conversations = [...state.conversations].sort((a, b) => b.date.localeCompare(a.date));
 
   const contactsById = new Map(state.contacts.map((c) => [c.id, c]));
@@ -349,20 +338,16 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     achievements,
     events,
     pendingDebriefs,
-    eventDiscovery,
-    jobDiscovery,
     pushDaysProblem: state.pushDays.ok ? null : state.pushDays.problem,
     contacts,
     conversations,
     applications,
     jobLeads: state.jobLeads,
-    nudges: nudgesFor(
+    reminders: remindersFor(
       {
         tracks: summaries.map((s) => ({ ...s.summary, pastWeek: s.pastWeek })),
         pendingDebriefs,
         milestones,
-        eventDiscovery,
-        jobDiscovery,
       },
       today,
     ),

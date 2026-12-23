@@ -15,8 +15,6 @@ function jobHunt(overrides: Partial<JobHuntState> = {}): JobHuntState {
     solvedProblems: [],
     milestones: [],
     events: [],
-    eventsLastDiscoveredAt: null,
-    jobsLastDiscoveredAt: null,
     contacts: [],
     conversations: [],
     applications: [],
@@ -770,7 +768,6 @@ describe("evaluate", () => {
       const elsewhere = problems.filter((p) => !onLeetCode.includes(p));
 
       expect(onLeetCode).toHaveLength(143);
-      // `Object.fromEntries` turns the [slug, url] pairs into one object.
       expect(Object.fromEntries(elsewhere.map((p) => [p.slug, p.url]))).toEqual({
         "encode-and-decode-strings": "https://neetcode.io/problems/string-encode-and-decode/question",
         "walls-and-gates": "https://neetcode.io/problems/islands-and-treasure/question",
@@ -1371,7 +1368,7 @@ describe("evaluate", () => {
     });
   });
 
-  describe("Nudges", () => {
+  describe("Reminders", () => {
     // The week of Monday 30 November to Sunday 6 December 2026.
     const applyFourAWeek = { track: "jobSearch" as const, target: 4, startsOn: "2026-11-23" };
 
@@ -1380,53 +1377,48 @@ describe("evaluate", () => {
       return dates.map((date, i) => application({ id: `app-${i}`, appliedOn: date, statusChangedOn: date }));
     }
 
-    /** Discovery that a test leaves at never run counts as run at `instant`, so only the discovery tests see its Nudges. */
-    function nudgesOn(state: JobHuntState, instant: string) {
-      const discovered = {
-        eventsLastDiscoveredAt: state.eventsLastDiscoveredAt ?? instant,
-        jobsLastDiscoveredAt: state.jobsLastDiscoveredAt ?? instant,
-      };
-      return evaluate({ ...state, ...discovered }, new Date(instant)).nudges;
+    function remindersOn(state: JobHuntState, instant: string) {
+      return evaluate(state, new Date(instant)).reminders;
     }
 
     describe("behind pace", () => {
-      it("nudges when a Commitment is behind pace mid-Period", () => {
+      it("sends a Reminder when a Commitment is behind pace mid-Period", () => {
         // Thursday: three days of the week are over, and 4 a week is about 1.7 by now.
-        const nudges = nudgesOn(jobHunt({ commitments: [applyFourAWeek] }), "2026-12-03T12:00:00Z");
+        const reminders = remindersOn(jobHunt({ commitments: [applyFourAWeek] }), "2026-12-03T12:00:00Z");
 
-        expect(nudges).toEqual([expect.objectContaining({ kind: "behindPace", track: "jobSearch" })]);
+        expect(reminders).toEqual([expect.objectContaining({ kind: "behindPace", track: "jobSearch" })]);
       });
 
       it("says how far along the Commitment is and how many days are left", () => {
         const state = jobHunt({ commitments: [applyFourAWeek], applications: appliedOn("2026-12-01") });
 
         // Friday, with Friday, Saturday and Sunday still to go.
-        const [nudge] = nudgesOn(state, "2026-12-04T12:00:00Z");
+        const [reminder] = remindersOn(state, "2026-12-04T12:00:00Z");
 
-        expect(nudge.message).toContain("1 of 4 applications");
-        expect(nudge.message).toContain("3 days left");
+        expect(reminder.message).toContain("1 of 4 Applications");
+        expect(reminder.message).toContain("3 days left");
       });
 
-      it("doesn't nudge while the Commitment is on pace", () => {
+      it("doesn't send a Reminder while the Commitment is on pace", () => {
         const state = jobHunt({ commitments: [applyFourAWeek], applications: appliedOn("2026-12-01", "2026-12-02") });
 
-        expect(nudgesOn(state, "2026-12-04T12:00:00Z")).toEqual([]);
+        expect(remindersOn(state, "2026-12-04T12:00:00Z")).toEqual([]);
       });
 
       it("doesn't count today against the job seeker", () => {
         // Monday: nothing is expected before the week's first day is over.
-        const nudges = nudgesOn(jobHunt({ commitments: [applyFourAWeek] }), "2026-11-30T23:00:00Z");
+        const reminders = remindersOn(jobHunt({ commitments: [applyFourAWeek] }), "2026-11-30T23:00:00Z");
 
-        expect(nudges.filter((n) => n.kind === "behindPace")).toEqual([]);
+        expect(reminders.filter((r) => r.kind === "behindPace")).toEqual([]);
       });
 
-      it("doesn't nudge once the Commitment is met", () => {
+      it("doesn't send a Reminder once the Commitment is met", () => {
         const state = jobHunt({
           commitments: [applyFourAWeek],
           applications: appliedOn("2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30"),
         });
 
-        expect(nudgesOn(state, "2026-12-06T12:00:00Z")).toEqual([]);
+        expect(remindersOn(state, "2026-12-06T12:00:00Z")).toEqual([]);
       });
     });
 
@@ -1434,46 +1426,41 @@ describe("evaluate", () => {
       // December 2026 has 31 days, so its halfway point is 16 December.
       const networkFourAMonth = { track: "networking" as const, target: 4, startsOn: "2026-11-01" };
 
-      /** Conversations had on each of `dates`. */
-      function talkedOn(...dates: string[]): Conversation[] {
-        return dates.map((date, i) => conversation({ id: `chat-${i}`, date }));
-      }
-
       it("checks in halfway through a monthly Commitment that's on track", () => {
-        const state = jobHunt({ commitments: [networkFourAMonth], conversations: talkedOn("2026-12-03", "2026-12-10") });
+        const state = jobHunt({ commitments: [networkFourAMonth], conversations: conversationsOn("2026-12-03", "2026-12-10") });
 
-        const nudges = nudgesOn(state, "2026-12-16T12:00:00Z");
+        const reminders = remindersOn(state, "2026-12-16T12:00:00Z");
 
-        expect(nudges).toEqual([expect.objectContaining({ kind: "halfway", track: "networking" })]);
-        expect(nudges[0].message).toContain("2 of 4 Events or Conversations");
+        expect(reminders).toEqual([expect.objectContaining({ kind: "halfway", track: "networking" })]);
+        expect(reminders[0].message).toContain("2 of 4 Events or Conversations");
       });
 
-      it("checks in halfway instead of a behind-pace Nudge when it's behind", () => {
-        const nudges = nudgesOn(jobHunt({ commitments: [networkFourAMonth] }), "2026-12-16T12:00:00Z");
+      it("checks in halfway instead of a behind-pace Reminder when it's behind", () => {
+        const reminders = remindersOn(jobHunt({ commitments: [networkFourAMonth] }), "2026-12-16T12:00:00Z");
 
-        expect(nudges).toEqual([expect.objectContaining({ kind: "halfway", track: "networking" })]);
-        expect(nudges[0].message).toContain("0 of 4 Events or Conversations");
+        expect(reminders).toEqual([expect.objectContaining({ kind: "halfway", track: "networking" })]);
+        expect(reminders[0].message).toContain("0 of 4 Events or Conversations");
       });
 
       it("checks in only on the halfway day", () => {
-        const state = jobHunt({ commitments: [networkFourAMonth], conversations: talkedOn("2026-12-03", "2026-12-10") });
+        const state = jobHunt({ commitments: [networkFourAMonth], conversations: conversationsOn("2026-12-03", "2026-12-10") });
 
-        expect(nudgesOn(state, "2026-12-15T12:00:00Z")).toEqual([]);
-        expect(nudgesOn(state, "2026-12-17T12:00:00Z")).toEqual([]);
+        expect(remindersOn(state, "2026-12-15T12:00:00Z")).toEqual([]);
+        expect(remindersOn(state, "2026-12-17T12:00:00Z")).toEqual([]);
       });
 
       it("finds the halfway day of a short month", () => {
         // February 2027 has 28 days, so its halfway point is the 15th.
-        const nudges = nudgesOn(jobHunt({ commitments: [networkFourAMonth] }), "2027-02-15T12:00:00Z");
+        const reminders = remindersOn(jobHunt({ commitments: [networkFourAMonth] }), "2027-02-15T12:00:00Z");
 
-        expect(nudges).toContainEqual(expect.objectContaining({ kind: "halfway", track: "networking" }));
+        expect(reminders).toContainEqual(expect.objectContaining({ kind: "halfway", track: "networking" }));
       });
 
       it("doesn't check in halfway through a weekly Commitment", () => {
         const state = jobHunt({ commitments: [applyFourAWeek], applications: appliedOn("2026-11-30", "2026-12-01") });
 
         // Thursday is the middle of the week, and 2 of 4 is on pace.
-        expect(nudgesOn(state, "2026-12-03T12:00:00Z")).toEqual([]);
+        expect(remindersOn(state, "2026-12-03T12:00:00Z")).toEqual([]);
       });
     });
 
@@ -1483,7 +1470,7 @@ describe("evaluate", () => {
       const solveTwoAWeek = { track: "interviewPrep" as const, target: 2, startsOn: "2026-11-23" };
 
       function summaryOn(state: JobHuntState, instant: string) {
-        return nudgesOn(state, instant).find((n) => n.kind === "weeklySummary");
+        return remindersOn(state, instant).find((r) => r.kind === "weeklySummary");
       }
 
       it("sums up the past week every Monday, Track by Track", () => {
@@ -1499,7 +1486,7 @@ describe("evaluate", () => {
         const summary = summaryOn(state, monday);
 
         expect(summary).toEqual(expect.objectContaining({ kind: "weeklySummary", track: null }));
-        expect(summary!.message).toContain("3 of 4 applications");
+        expect(summary!.message).toContain("3 of 4 Applications");
         expect(summary!.message).toContain("2 of 2 problems");
       });
 
@@ -1509,7 +1496,7 @@ describe("evaluate", () => {
           applications: appliedOn("2026-11-22", "2026-11-24", "2026-11-30"),
         });
 
-        expect(summaryOn(state, monday)!.message).toContain("1 of 4 applications");
+        expect(summaryOn(state, monday)!.message).toContain("1 of 4 Applications");
       });
 
       it("counts a monthly Commitment's actions in the past week", () => {
@@ -1534,12 +1521,12 @@ describe("evaluate", () => {
         expect(summaryOn(state, "2026-11-30T03:00:00Z")).toBeUndefined();
       });
 
-      it("comes before the Commitment Nudges", () => {
+      it("comes before the Commitment Reminders", () => {
         const networkFourAMonth = { track: "networking" as const, target: 4, startsOn: "2026-11-01" };
         const state = jobHunt({ commitments: [applyFourAWeek, networkFourAMonth], applications: appliedOn("2026-11-24") });
 
         // 30 November is also late in the month, with nothing done on the Networking Track.
-        const kinds = nudgesOn(state, monday).map((n) => n.kind);
+        const kinds = remindersOn(state, monday).map((r) => r.kind);
 
         expect(kinds).toEqual(["weeklySummary", "behindPace"]);
       });
@@ -1561,16 +1548,16 @@ describe("evaluate", () => {
       // Tuesday 1 December 2026: the Event on 24 November is over.
       const tuesday = "2026-12-01T12:00:00Z";
 
-      it("nudges when an Event the job seeker was going to needs its Event Debrief", () => {
+      it("sends a Reminder when an Event the job seeker was going to needs its Event Debrief", () => {
         const state = jobHunt({ events: [event({ status: "going" })] });
 
-        const nudges = nudgesOn(state, tuesday);
+        const reminders = remindersOn(state, tuesday);
 
-        expect(nudges).toEqual([expect.objectContaining({ kind: "debriefPending", track: "networking" })]);
-        expect(nudges[0].message).toContain("Tampa JS Meetup");
+        expect(reminders).toEqual([expect.objectContaining({ kind: "debriefPending", track: "networking" })]);
+        expect(reminders[0].message).toContain("Tampa JS Meetup");
       });
 
-      it("rolls several pending Event Debriefs into one Nudge that names each", () => {
+      it("rolls several pending Event Debriefs into one Reminder that names each", () => {
         const state = jobHunt({
           events: [
             event({ status: "going" }),
@@ -1579,13 +1566,13 @@ describe("evaluate", () => {
           ],
         });
 
-        const nudges = nudgesOn(state, tuesday);
+        const reminders = remindersOn(state, tuesday);
 
-        expect(nudges).toHaveLength(1);
-        expect(nudges[0].message).toContain("Tampa JS Meetup, PyData Tampa and Devs Who Brunch");
+        expect(reminders).toHaveLength(1);
+        expect(reminders[0].message).toContain("Tampa JS Meetup, PyData Tampa and Devs Who Brunch");
       });
 
-      it("doesn't nudge once the Event Debrief is filled in, or for an Event that isn't over", () => {
+      it("doesn't send a Reminder once the Event Debrief is filled in, or for an Event that isn't over", () => {
         const state = jobHunt({
           events: [
             event({ status: "going", debrief: debrief() }),
@@ -1593,7 +1580,7 @@ describe("evaluate", () => {
           ],
         });
 
-        expect(nudgesOn(state, tuesday)).toEqual([]);
+        expect(remindersOn(state, tuesday)).toEqual([]);
       });
     });
 
@@ -1601,17 +1588,17 @@ describe("evaluate", () => {
       // Tuesday 1 December 2026.
       const tuesday = "2026-12-01T12:00:00Z";
 
-      it("nudges on the day a Milestone is due", () => {
+      it("sends a Reminder on the day a Milestone is due", () => {
         const state = jobHunt({ milestones: [{ kind: "mvp", targetDate: "2026-12-01" }] });
 
-        const nudges = nudgesOn(state, tuesday);
+        const reminders = remindersOn(state, tuesday);
 
-        expect(nudges).toEqual([expect.objectContaining({ kind: "milestoneDue", track: null })]);
-        expect(nudges[0].message).toContain("MVP Milestone");
-        expect(nudges[0].message).toContain("today");
+        expect(reminders).toEqual([expect.objectContaining({ kind: "milestoneDue", track: null })]);
+        expect(reminders[0].message).toContain("MVP Milestone");
+        expect(reminders[0].message).toContain("today");
       });
 
-      it("keeps nudging, in one Nudge, about Milestones past due", () => {
+      it("keeps sending a Reminder, just one, about Milestones past due", () => {
         const state = jobHunt({
           milestones: [
             { kind: "mvp", targetDate: "2026-11-20", reschedules: [{ date: "2026-11-28", note: null, rescheduledOn: "2026-11-20" }] },
@@ -1619,14 +1606,14 @@ describe("evaluate", () => {
           ],
         });
 
-        const nudges = nudgesOn(state, tuesday);
+        const reminders = remindersOn(state, tuesday);
 
-        expect(nudges).toHaveLength(1);
-        expect(nudges[0].message).toContain("MVP Milestone** was due 3 days ago");
-        expect(nudges[0].message).toContain("Pivot Checkpoint** was due 1 day ago");
+        expect(reminders).toHaveLength(1);
+        expect(reminders[0].message).toContain("MVP Milestone** was due 3 days ago");
+        expect(reminders[0].message).toContain("Pivot Checkpoint** was due 1 day ago");
       });
 
-      it("doesn't nudge about a Milestone that's hit or not due yet", () => {
+      it("doesn't send a Reminder about a Milestone that's hit or not due yet", () => {
         const state = jobHunt({
           milestones: [
             { kind: "mvp", targetDate: "2026-11-20", hitOn: "2026-11-22" },
@@ -1634,55 +1621,12 @@ describe("evaluate", () => {
           ],
         });
 
-        expect(nudgesOn(state, tuesday)).toEqual([]);
-      });
-    });
-
-    describe("stale discovery", () => {
-      // Tuesday 1 December 2026, 12:00 UTC.
-      const tuesday = "2026-12-01T12:00:00Z";
-
-      it("nudges when Event discovery last ran more than 7 days ago", () => {
-        const state = jobHunt({ eventsLastDiscoveredAt: "2026-11-23T09:00:00Z", jobsLastDiscoveredAt: tuesday });
-
-        const nudges = nudgesOn(state, tuesday);
-
-        expect(nudges).toEqual([expect.objectContaining({ kind: "staleDiscovery", track: "networking" })]);
-        expect(nudges[0].message).toContain("Find events");
-      });
-
-      it("nudges when Job Lead discovery last ran more than 7 days ago", () => {
-        const state = jobHunt({ eventsLastDiscoveredAt: tuesday, jobsLastDiscoveredAt: "2026-11-20T09:00:00Z" });
-
-        const nudges = nudgesOn(state, tuesday);
-
-        expect(nudges).toEqual([expect.objectContaining({ kind: "staleDiscovery", track: "jobSearch" })]);
-        expect(nudges[0].message).toContain("Find jobs");
-      });
-
-      it("doesn't nudge about discovery that ran within the past 7 days", () => {
-        const state = jobHunt({
-          eventsLastDiscoveredAt: "2026-11-24T13:00:00Z",
-          jobsLastDiscoveredAt: "2026-11-30T09:00:00Z",
-        });
-
-        expect(nudgesOn(state, tuesday)).toEqual([]);
-      });
-
-      it("nudges about discovery that has never run", () => {
-        const nudges = evaluate(jobHunt(), new Date(tuesday)).nudges;
-
-        expect(nudges).toEqual([
-          expect.objectContaining({ kind: "staleDiscovery", track: "networking" }),
-          expect.objectContaining({ kind: "staleDiscovery", track: "jobSearch" }),
-        ]);
-        expect(nudges[0].message).toContain("haven't looked for events yet");
-        expect(nudges[1].message).toContain("haven't looked for Job Leads yet");
+        expect(remindersOn(state, tuesday)).toEqual([]);
       });
     });
 
     describe("all together", () => {
-      it("sends every rule's Nudges in one list, pending Event Debriefs first and stale discovery last", () => {
+      it("sends every rule's Reminders in one list, pending Event Debriefs first", () => {
         // Monday 30 November 2026, with something for every rule. Late in the month, with no Networking done.
         const networkFourAMonth = { track: "networking" as const, target: 4, startsOn: "2026-11-01" };
         const state = jobHunt({
@@ -1690,19 +1634,15 @@ describe("evaluate", () => {
           applications: appliedOn("2026-11-24"),
           events: [event({ status: "going" })],
           milestones: [{ kind: "mvp", targetDate: "2026-11-30" }],
-          eventsLastDiscoveredAt: "2026-11-01T09:00:00Z",
-          jobsLastDiscoveredAt: "2026-11-01T09:00:00Z",
         });
 
-        const kinds = nudgesOn(state, "2026-11-30T12:00:00Z").map((n) => `${n.kind}:${n.track}`);
+        const kinds = remindersOn(state, "2026-11-30T12:00:00Z").map((r) => `${r.kind}:${r.track}`);
 
         expect(kinds).toEqual([
           "debriefPending:networking",
           "weeklySummary:null",
           "milestoneDue:null",
           "behindPace:networking",
-          "staleDiscovery:networking",
-          "staleDiscovery:jobSearch",
         ]);
       });
     });

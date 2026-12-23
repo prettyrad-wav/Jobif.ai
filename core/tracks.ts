@@ -24,7 +24,7 @@ export const TRACK_NAMES: Record<Track, string> = {
 export const TRACK_ACTIONS: Record<Track, string> = {
   project: "Push-days",
   networking: "Events or Conversations",
-  jobSearch: "applications",
+  jobSearch: "Applications",
   interviewPrep: "problems",
 };
 
