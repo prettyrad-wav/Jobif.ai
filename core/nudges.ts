@@ -108,7 +108,7 @@ const BEHIND_PACE_JABS: Record<Track, string> = {
   project: "Your project repo is starting to wonder if you two are still a thing.",
   networking: "Your name tag is gathering dust.",
   jobSearch: "Those job posts won't apply to themselves. (We checked.)",
-  interviewPrep: "The Blind 75 aren't going to solve themselves.",
+  interviewPrep: "The NeetCode 150 aren't going to solve themselves.",
 };
 
 function behindPaceMessage(track: Track, progress: Progress, daysLeft: number): string {

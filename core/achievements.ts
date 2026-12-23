@@ -3,8 +3,8 @@
 // Interview Prep and Streak ones.
 
 import type { Application } from "./applications.ts";
-import { BLIND_75 } from "./blind75.ts";
 import type { MilestoneStatus } from "./milestones.ts";
+import { NEETCODE_150 } from "./neetcode150.ts";
 import type { PeriodKind } from "./period.ts";
 import type { Track } from "./tracks.ts";
 
@@ -50,7 +50,7 @@ export interface StreakRecords {
 
 /** What the triggers are checked against. `evaluate` works these facts out from the job hunt. */
 export interface AchievementFacts extends StreakRecords {
-  /** The slugs of the Blind 75 problems checked off. A `ReadonlySet` is a Set that can't be changed. */
+  /** The slugs of the NeetCode 150 problems checked off. A `ReadonlySet` is a Set that can't be changed. */
   solved: ReadonlySet<string>;
   milestones: readonly MilestoneStatus[];
   /** How many Events an Event Debrief confirmed the job seeker went to. */
@@ -68,10 +68,10 @@ export interface AchievementFacts extends StreakRecords {
   metEveryWeeklyCommitmentInOneWeek: boolean;
 }
 
-const BLIND_75_SIZE = BLIND_75.reduce((total, category) => total + category.problems.length, 0);
+const NEETCODE_150_SIZE = NEETCODE_150.reduce((total, category) => total + category.problems.length, 0);
 
-/** Halfway through the Blind 75, rounded up: 38 of 75. */
-const HALFWAY = Math.ceil(BLIND_75_SIZE / 2);
+/** Halfway through the NeetCode 150: 75 of 150. */
+const HALFWAY = NEETCODE_150_SIZE / 2;
 
 /**
  * An Achievement and its trigger. `&` combines two types: this has every field of both.
@@ -200,16 +200,16 @@ const ACHIEVEMENTS: readonly Achievement[] = [
   {
     id: "firstSolve",
     name: "First Solve",
-    description: "Check off your first Blind 75 problem.",
+    description: "Check off your first NeetCode 150 problem.",
     track: "interviewPrep",
     isEarned: (facts) => facts.solved.size >= 1,
   },
   // `(category): Achievement =>` names the type the arrow function returns, so TypeScript checks each one.
-  ...BLIND_75.map(
+  ...NEETCODE_150.map(
     (category): Achievement => ({
       id: `categoryCleared:${slugify(category.name)}`,
       name: `Category Cleared: ${category.name}`,
-      description: `Solve every ${category.name} problem in the Blind 75.`,
+      description: `Solve every ${category.name} problem in the NeetCode 150.`,
       track: "interviewPrep",
       isEarned: (facts) => category.problems.every((p) => facts.solved.has(p.slug)),
     }),
@@ -217,16 +217,16 @@ const ACHIEVEMENTS: readonly Achievement[] = [
   {
     id: "halfwayThere",
     name: "Halfway There",
-    description: `Solve ${HALFWAY} of the ${BLIND_75_SIZE} Blind 75 problems.`,
+    description: `Solve ${HALFWAY} of the ${NEETCODE_150_SIZE} NeetCode 150 problems.`,
     track: "interviewPrep",
     isEarned: (facts) => facts.solved.size >= HALFWAY,
   },
   {
-    id: "blind75",
-    name: "Blind 75",
-    description: `Solve all ${BLIND_75_SIZE} Blind 75 problems.`,
+    id: "neetCode150",
+    name: "NeetCode 150",
+    description: `Solve all ${NEETCODE_150_SIZE} NeetCode 150 problems.`,
     track: "interviewPrep",
-    isEarned: (facts) => facts.solved.size >= BLIND_75_SIZE,
+    isEarned: (facts) => facts.solved.size >= NEETCODE_150_SIZE,
   },
   streakAchievement("onFire", "On Fire", { week: 4, month: 2 }),
   streakAchievement("unstoppable", "Unstoppable", { week: 8, month: 4 }),

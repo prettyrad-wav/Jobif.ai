@@ -71,7 +71,7 @@ Each story names the ticket that delivers it.
 
 ### Interview Prep
 
-16. As a job seeker, I want to check off NeetCode 150 problems, each linking to LeetCode, so that I can practise on my phone and track what's done. (#43)
+16. As a job seeker, I want to check off NeetCode 150 problems, each linking to LeetCode (or to NeetCode's free version when LeetCode's needs a subscription), so that I can practise on my phone and track what's done. (#43)
 17. As a job seeker, I want to filter problems by solved and unsolved, so that I can pick what to do next. (#43)
 18. As a job seeker, I want solved problems to count toward my Interview Prep Commitment, so that practice keeps my Streak alive. (#43)
 
@@ -238,7 +238,7 @@ Each slice is a GitHub issue; the blocked-by links on GitHub are the source of t
 
 ### Milestone: PWA: solo
 
-*1. #39 Delete the local-first code
+1. #39 Delete the local-first code
 2. #67 Adapt the shared rules to the PWA glossary (prefactor)
 3. #40 App shell with sign-in
 4. #68 Deployed, installable PWA

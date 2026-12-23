@@ -252,8 +252,8 @@ describe("evaluate", () => {
     it("never changes a Streak, even when a Milestone is long past due", () => {
       const commitments = [{ track: "interviewPrep" as const, target: 1, startsOn: "2026-11-02" }];
       const solvedProblems = [
-        { slug: "two-integer-sum", solvedAt: "2026-11-03T09:00:00Z" },
-        { slug: "is-anagram", solvedAt: "2026-11-10T09:00:00Z" },
+        { slug: "two-sum", solvedAt: "2026-11-03T09:00:00Z" },
+        { slug: "valid-anagram", solvedAt: "2026-11-10T09:00:00Z" },
       ];
       const missedMilestones = [
         { kind: "mvp" as const, targetDate: "2026-11-05" },
@@ -307,9 +307,9 @@ describe("evaluate", () => {
       const state = jobHunt({
         commitments: [{ track: "interviewPrep", target: 5, startsOn: "2026-11-23" }],
         solvedProblems: [
-          { slug: "two-integer-sum", solvedAt: "2026-11-23T09:00:00Z" }, // Monday
-          { slug: "is-anagram", solvedAt: "2026-11-25T18:00:00Z" }, // Wednesday
-          { slug: "duplicate-integer", solvedAt: "2026-11-20T10:00:00Z" }, // last Friday
+          { slug: "two-sum", solvedAt: "2026-11-23T09:00:00Z" }, // Monday
+          { slug: "valid-anagram", solvedAt: "2026-11-25T18:00:00Z" }, // Wednesday
+          { slug: "contains-duplicate", solvedAt: "2026-11-20T10:00:00Z" }, // last Friday
         ],
       });
 
@@ -326,7 +326,7 @@ describe("evaluate", () => {
 
     it("has no progress until a Commitment is set", () => {
       const state = jobHunt({
-        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-23T09:00:00Z" }],
+        solvedProblems: [{ slug: "two-sum", solvedAt: "2026-11-23T09:00:00Z" }],
       });
 
       expect(interviewPrep(state, "2026-11-26T12:00:00Z").progress).toBeNull();
@@ -337,7 +337,7 @@ describe("evaluate", () => {
         settings: { timeZone: "America/New_York", onboardedAt: null },
         commitments: [{ track: "interviewPrep", target: 3, startsOn: "2026-11-23" }],
         // 23:59 on Sunday 29 November in New York
-        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-30T04:59:00Z" }],
+        solvedProblems: [{ slug: "two-sum", solvedAt: "2026-11-30T04:59:00Z" }],
       });
 
       // Still Sunday 23:59:30 in New York: the solve counts this week.
@@ -352,7 +352,7 @@ describe("evaluate", () => {
     it("places Periods and solves in the user's time zone, not UTC", () => {
       // 01:00 UTC on Monday 30 November is still Sunday evening in Los Angeles,
       // and already Monday morning in Tokyo.
-      const solvedProblems = [{ slug: "two-integer-sum", solvedAt: "2026-11-30T01:00:00Z" }];
+      const solvedProblems = [{ slug: "two-sum", solvedAt: "2026-11-30T01:00:00Z" }];
       // `as const` keeps "interviewPrep" as that exact value instead of widening it to any string,
       // which is what the Commitment type needs.
       const commitments = [{ track: "interviewPrep" as const, target: 3, startsOn: "2026-11-23" }];
@@ -368,7 +368,7 @@ describe("evaluate", () => {
       const lateSunday = jobHunt({
         settings: { timeZone: "Asia/Tokyo", onboardedAt: null },
         commitments,
-        solvedProblems: [{ slug: "is-anagram", solvedAt: "2026-11-29T14:30:00Z" }], // 23:30 Sunday in Tokyo
+        solvedProblems: [{ slug: "valid-anagram", solvedAt: "2026-11-29T14:30:00Z" }], // 23:30 Sunday in Tokyo
       });
       expect(interviewPrep(lateSunday, now).progress).toMatchObject({ periodStart: "2026-11-30", done: 0 });
     });
@@ -378,8 +378,8 @@ describe("evaluate", () => {
       const met = jobHunt({
         commitments,
         solvedProblems: [
-          { slug: "two-integer-sum", solvedAt: "2026-11-23T09:00:00Z" },
-          { slug: "is-anagram", solvedAt: "2026-11-24T09:00:00Z" },
+          { slug: "two-sum", solvedAt: "2026-11-23T09:00:00Z" },
+          { slug: "valid-anagram", solvedAt: "2026-11-24T09:00:00Z" },
         ],
       });
       expect(interviewPrep(met, "2026-11-25T12:00:00Z").progress).toMatchObject({ done: 2, status: "inProgress" });
@@ -727,15 +727,15 @@ describe("evaluate", () => {
     });
   });
 
-  describe("Blind 75 checklist", () => {
+  describe("NeetCode 150 checklist", () => {
     const now = new Date("2026-11-26T12:00:00Z");
 
-    it("lists all 75 problems grouped by NeetCode category, each linking to NeetCode", () => {
-      const { categories } = evaluate(jobHunt(), now).blind75;
+    it("lists all 150 problems grouped by NeetCode category", () => {
+      const { categories } = evaluate(jobHunt(), now).neetCode150;
       const problems = categories.flatMap((c) => c.problems);
 
-      expect(problems).toHaveLength(75);
-      expect(new Set(problems.map((p) => p.slug)).size).toBe(75);
+      expect(problems).toHaveLength(150);
+      expect(new Set(problems.map((p) => p.slug)).size).toBe(150);
       expect(categories.map((c) => c.name)).toEqual([
         "Arrays & Hashing",
         "Two Pointers",
@@ -757,23 +757,38 @@ describe("evaluate", () => {
         "Bit Manipulation",
       ]);
       expect(categories[0].problems[0]).toEqual({
-        slug: "duplicate-integer",
+        slug: "contains-duplicate",
         title: "Contains Duplicate",
-        url: "https://neetcode.io/problems/duplicate-integer/question",
+        url: "https://leetcode.com/problems/contains-duplicate/",
         solvedAt: null,
       });
-      for (const problem of problems) {
-        expect(problem.url).toBe(`https://neetcode.io/problems/${problem.slug}/question`);
-      }
+    });
+
+    it("links each problem to LeetCode, or to NeetCode's free version when LeetCode's needs a subscription", () => {
+      const problems = evaluate(jobHunt(), now).neetCode150.categories.flatMap((c) => c.problems);
+      const onLeetCode = problems.filter((p) => p.url === `https://leetcode.com/problems/${p.slug}/`);
+      const elsewhere = problems.filter((p) => !onLeetCode.includes(p));
+
+      expect(onLeetCode).toHaveLength(143);
+      // `Object.fromEntries` turns the [slug, url] pairs into one object.
+      expect(Object.fromEntries(elsewhere.map((p) => [p.slug, p.url]))).toEqual({
+        "encode-and-decode-strings": "https://neetcode.io/problems/string-encode-and-decode/question",
+        "walls-and-gates": "https://neetcode.io/problems/islands-and-treasure/question",
+        "number-of-connected-components-in-an-undirected-graph": "https://neetcode.io/problems/count-connected-components/question",
+        "graph-valid-tree": "https://neetcode.io/problems/valid-tree/question",
+        "alien-dictionary": "https://neetcode.io/problems/foreign-dictionary/question",
+        "meeting-rooms": "https://neetcode.io/problems/meeting-schedule/question",
+        "meeting-rooms-ii": "https://neetcode.io/problems/meeting-schedule-ii/question",
+      });
     });
 
     it("marks checked-off problems with when they were solved", () => {
       const state = jobHunt({
-        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-23T09:00:00Z" }],
+        solvedProblems: [{ slug: "two-sum", solvedAt: "2026-11-23T09:00:00Z" }],
       });
 
-      const problems = evaluate(state, now).blind75.categories.flatMap((c) => c.problems);
-      expect(problems.find((p) => p.slug === "two-integer-sum")?.solvedAt).toBe("2026-11-23T09:00:00Z");
+      const problems = evaluate(state, now).neetCode150.categories.flatMap((c) => c.problems);
+      expect(problems.find((p) => p.slug === "two-sum")?.solvedAt).toBe("2026-11-23T09:00:00Z");
       expect(problems.filter((p) => p.solvedAt !== null)).toHaveLength(1);
     });
   });
@@ -1141,7 +1156,7 @@ describe("evaluate", () => {
     });
 
     it("newly earns First Solve when the first problem is checked off", () => {
-      const state = jobHunt({ solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-25T09:00:00Z" }] });
+      const state = jobHunt({ solvedProblems: [{ slug: "two-sum", solvedAt: "2026-11-25T09:00:00Z" }] });
 
       expect(achievement(state, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-26T12:00:00.000Z", isNew: true });
     });
@@ -1150,7 +1165,7 @@ describe("evaluate", () => {
       const achievements = evaluate(jobHunt(), new Date(now)).achievements;
       const trackOf = (id: string) => achievements.find((a) => a.id === id)?.track;
 
-      // First Push, 4 Milestone, 7 Networking, 10 Job Search, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak, Full House
+      // First Push, 4 Milestone, 7 Networking, 10 Job Search, First Solve, 18 Category Cleared, Halfway There, NeetCode 150, 4 Streak, Full House
       expect(achievements).toHaveLength(48);
       expect(["firstPush", "mvpShipped", "firstRealUser", "rightOnTime", "comeback"].map(trackOf)).toEqual(Array(5).fill("project"));
       expect(["showedUp", "helloWorld", "inTheWild", "theyWroteBack", "regular5", "regular10", "regular25"].map(trackOf)).toEqual(
@@ -1158,7 +1173,7 @@ describe("evaluate", () => {
       );
       const jobSearch = ["shotTaken", "volume10", "volume25", "volume50", "volume100", "warmIntro", "callback", "thickSkin", "offer", "hired"];
       expect(jobSearch.map(trackOf)).toEqual(Array(10).fill("jobSearch"));
-      expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "blind75"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
+      expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "neetCode150"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
       expect(["onFire", "unstoppable", "habitFormed", "insured", "fullHouse"].map(trackOf)).toEqual(Array(5).fill(null));
     });
 
@@ -1166,7 +1181,7 @@ describe("evaluate", () => {
       const recorded = [{ id: "firstSolve", earnedAt: "2026-11-25T09:00:05.000Z" }];
 
       const stillSolved = jobHunt({
-        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-25T09:00:00Z" }],
+        solvedProblems: [{ slug: "two-sum", solvedAt: "2026-11-25T09:00:00Z" }],
         achievements: recorded,
       });
       expect(achievement(stillSolved, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-25T09:00:05.000Z", isNew: false });
@@ -1300,16 +1315,22 @@ describe("evaluate", () => {
       });
     });
 
-    describe("Blind 75 progress", () => {
+    describe("NeetCode 150 progress", () => {
       /** Checks off the given problems, all solved the day before `now`. */
       function solved(...slugs: string[]) {
         return jobHunt({ solvedProblems: slugs.map((slug) => ({ slug, solvedAt: "2026-11-25T09:00:00Z" })) });
       }
 
-      const twoPointers = ["is-palindrome", "three-integer-sum", "max-water-container"];
+      const twoPointers = [
+        "valid-palindrome",
+        "two-sum-ii-input-array-is-sorted",
+        "3sum",
+        "container-with-most-water",
+        "trapping-rain-water",
+      ];
 
       it("earns Category Cleared for a category only once every problem in it is done", () => {
-        expect(achievement(solved("is-palindrome", "three-integer-sum"), now, "categoryCleared:two-pointers")).toMatchObject({
+        expect(achievement(solved(...twoPointers.slice(0, -1)), now, "categoryCleared:two-pointers")).toMatchObject({
           name: "Category Cleared: Two Pointers",
           earnedAt: null,
         });
@@ -1320,7 +1341,7 @@ describe("evaluate", () => {
         expect(achievement(state, now, "categoryCleared:sliding-window").earnedAt).toBeNull();
       });
 
-      it("has a separate Category Cleared for each of the 18 Blind 75 categories", () => {
+      it("has a separate Category Cleared for each of the 18 NeetCode 150 categories", () => {
         const ids = evaluate(jobHunt(), new Date(now)).achievements.map((a) => a.id).filter((id) => id.startsWith("categoryCleared:"));
 
         expect(ids).toHaveLength(18);
@@ -1329,21 +1350,21 @@ describe("evaluate", () => {
         expect(ids).toContain("categoryCleared:1-d-dynamic-programming");
       });
 
-      // Every Blind 75 slug, in checklist order, from the checklist `evaluate` returns.
-      const allSlugs = evaluate(jobHunt(), new Date(now)).blind75.categories.flatMap((c) => c.problems.map((p) => p.slug));
+      // Every NeetCode 150 slug, in checklist order, from the checklist `evaluate` returns.
+      const allSlugs = evaluate(jobHunt(), new Date(now)).neetCode150.categories.flatMap((c) => c.problems.map((p) => p.slug));
 
-      it("earns Halfway There at 38 of the 75 problems, not 37", () => {
-        expect(achievement(solved(...allSlugs.slice(0, 37)), now, "halfwayThere").earnedAt).toBeNull();
-        expect(achievement(solved(...allSlugs.slice(0, 38)), now, "halfwayThere").isNew).toBe(true);
+      it("earns Halfway There at 75 of the 150 problems, not 74", () => {
+        expect(achievement(solved(...allSlugs.slice(0, 74)), now, "halfwayThere").earnedAt).toBeNull();
+        expect(achievement(solved(...allSlugs.slice(0, 75)), now, "halfwayThere").isNew).toBe(true);
       });
 
-      it("earns Blind 75 only when all 75 are done", () => {
-        expect(achievement(solved(...allSlugs.slice(0, 74)), now, "blind75").earnedAt).toBeNull();
-        expect(achievement(solved(...allSlugs), now, "blind75").isNew).toBe(true);
+      it("earns NeetCode 150 only when all 150 are done", () => {
+        expect(achievement(solved(...allSlugs.slice(0, 149)), now, "neetCode150").earnedAt).toBeNull();
+        expect(achievement(solved(...allSlugs), now, "neetCode150").isNew).toBe(true);
       });
 
-      it("counts only problems on the Blind 75 list", () => {
-        const state = solved(...allSlugs.slice(0, 37), "not-a-blind-75-problem");
+      it("counts only problems on the NeetCode 150 list", () => {
+        const state = solved(...allSlugs.slice(0, 74), "not-a-neetcode-150-problem");
 
         expect(achievement(state, now, "halfwayThere").earnedAt).toBeNull();
       });
@@ -1470,7 +1491,7 @@ describe("evaluate", () => {
           commitments: [applyFourAWeek, solveTwoAWeek],
           applications: appliedOn("2026-11-23", "2026-11-25", "2026-11-29"),
           solvedProblems: [
-            { slug: "two-integer-sum", solvedAt: "2026-11-24T10:00:00Z" },
+            { slug: "two-sum", solvedAt: "2026-11-24T10:00:00Z" },
             { slug: "valid-anagram", solvedAt: "2026-11-26T10:00:00Z" },
           ],
         });

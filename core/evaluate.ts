@@ -9,13 +9,13 @@ import {
   type StreakRecords,
 } from "./achievements.ts";
 import { applicationStatus, type Application, type ApplicationStatus, type JobLead } from "./applications.ts";
-import { BLIND_75, isBlind75Problem, neetCodeUrl } from "./blind75.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
 import { discoveryStatus, type DiscoveryStatus } from "./discovery.ts";
 import type { Contact } from "./contacts.ts";
 import type { Conversation } from "./conversations.ts";
 import { eventDate, googleCalendarUrl, isAttended, isDebriefPending, isPast, type Event } from "./events.ts";
 import { milestoneStatuses, type Milestone, type MilestoneStatus } from "./milestones.ts";
+import { isNeetCode150Problem, NEETCODE_150, problemUrl } from "./neetcode150.ts";
 import { nudgesFor, type Nudge, type PastWeek } from "./nudges.ts";
 import {
   addDays,
@@ -30,9 +30,9 @@ import {
 } from "./period.ts";
 import { TRACK_PERIODS, TRACKS, type Track } from "./tracks.ts";
 
-/** A Blind 75 problem the job seeker checked off. */
+/** A NeetCode 150 problem the job seeker checked off. */
 export interface SolvedProblem {
-  /** The problem's NeetCode slug, such as "two-integer-sum". */
+  /** The problem's LeetCode slug, such as "two-sum". */
   slug: string;
   /** When it was checked off, as an ISO timestamp. */
   solvedAt: string;
@@ -154,7 +154,7 @@ export interface Evaluation {
   tracks: TrackSummary[];
   /** The Milestones set during onboarding, with the ones due for a check-in marked. */
   milestones: MilestoneStatus[];
-  blind75: {
+  neetCode150: {
     categories: ChecklistCategory[];
   };
   /** Every Achievement in this version, earned or not, in trophy-shelf order. */
@@ -255,12 +255,13 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
   }
 
   const solvedAt = new Map(state.solvedProblems.map((p) => [p.slug, p.solvedAt]));
-  const blind75 = {
-    categories: BLIND_75.map((category) => ({
+  const neetCode150 = {
+    categories: NEETCODE_150.map((category) => ({
       name: category.name,
       problems: category.problems.map((p) => ({
-        ...p,
-        url: neetCodeUrl(p.slug),
+        slug: p.slug,
+        title: p.title,
+        url: problemUrl(p),
         // `??` gives null when the Map has no entry for this slug.
         solvedAt: solvedAt.get(p.slug) ?? null,
       })),
@@ -280,7 +281,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     earnedFreeze: allRecords.some((r) => r.earnedFreeze),
   };
   const metEveryWeeklyCommitmentInOneWeek = anyWeekMetEveryWeeklyCommitment(summaries.map((s) => s.weeksMet));
-  const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isBlind75Problem));
+  const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isNeetCode150Problem));
   const milestones = milestoneStatuses(state.milestones, today);
   const eventsAttended = state.events.filter(isAttended).length;
   const pushDays = state.pushDays.ok ? state.pushDays.dates.length : 0;
@@ -344,7 +345,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     today,
     tracks,
     milestones,
-    blind75,
+    neetCode150,
     achievements,
     events,
     pendingDebriefs,
