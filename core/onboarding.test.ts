@@ -10,10 +10,10 @@ function answers(overrides: Record<string, unknown> = {}) {
     githubToken: "github_pat_abc123",
     milestones: { mvp: "2027-01-31", firstUser: "2027-03-15", pivotCheckpoint: "2027-11-23" },
     commitments: [
-      { track: "project", target: 4, period: "week" },
-      { track: "networking", target: 2, period: "month" },
-      { track: "application", target: 7, period: "week" },
-      { track: "interviewPrep", target: 5, period: "week" },
+      { track: "project", target: 4 },
+      { track: "networking", target: 2 },
+      { track: "jobSearch", target: 7 },
+      { track: "interviewPrep", target: 5 },
     ],
     location: { place: "Tampa, FL", searchRadiusMiles: 25, remotePreference: "any" },
     ...overrides,
@@ -29,10 +29,10 @@ describe("parseOnboarding", () => {
         githubToken: "github_pat_abc123",
         milestones: { mvp: "2027-01-31", firstUser: "2027-03-15", pivotCheckpoint: "2027-11-23" },
         commitments: [
-          { track: "project", target: 4, period: "week" },
-          { track: "networking", target: 2, period: "month" },
-          { track: "application", target: 7, period: "week" },
-          { track: "interviewPrep", target: 5, period: "week" },
+          { track: "project", target: 4 },
+          { track: "networking", target: 2 },
+          { track: "jobSearch", target: 7 },
+          { track: "interviewPrep", target: 5 },
         ],
         location: { place: "Tampa, FL", searchRadiusMiles: 25, remotePreference: "any" },
       },
@@ -108,43 +108,37 @@ describe("parseOnboarding", () => {
       const result = parseOnboarding(answers({ commitments: value }), today);
       return result.ok ? result.onboarding.commitments : result.errors;
     }
-    const [project, networking, application, interviewPrep] = answers().commitments;
+    const [project, networking, jobSearch, interviewPrep] = answers().commitments;
 
     it("requires a Commitment on every Track", () => {
       expect(commitments([project, networking, interviewPrep])).toEqual([
-        "Set a Commitment for the Application Track.",
+        "Set a Commitment for the Job Search Track.",
       ]);
       expect(commitments(undefined)).toHaveLength(4);
     });
 
     it("lists the Commitments in Track order, whatever order they arrive in", () => {
-      expect(commitments([interviewPrep, application, networking, project])).toEqual([
+      expect(commitments([interviewPrep, jobSearch, networking, project])).toEqual([
         project,
         networking,
-        application,
+        jobSearch,
         interviewPrep,
       ]);
     });
 
     it("rejects a target that isn't a whole number of at least 1", () => {
       for (const target of [0, -1, 2.5, "3", null]) {
-        expect(commitments([{ ...project, target }, networking, application, interviewPrep])).toEqual([
+        expect(commitments([{ ...project, target }, networking, jobSearch, interviewPrep])).toEqual([
           "The Project Track's Commitment must be a whole number of at least 1.",
         ]);
       }
     });
 
-    it("rejects a Period other than a week or a month", () => {
-      expect(commitments([project, { ...networking, period: "fortnight" }, application, interviewPrep])).toEqual([
-        "The Networking Track's Period must be a week or a month.",
-      ]);
-    });
-
     it("rejects an unknown Track or the same Track twice", () => {
-      expect(commitments([project, networking, application, interviewPrep, { ...project, track: "cooking" }])).toEqual([
+      expect(commitments([project, networking, jobSearch, interviewPrep, { ...project, track: "cooking" }])).toEqual([
         'There\'s no "cooking" Track.',
       ]);
-      expect(commitments([project, networking, application, interviewPrep, { ...project, target: 9 }])).toEqual([
+      expect(commitments([project, networking, jobSearch, interviewPrep, { ...project, target: 9 }])).toEqual([
         "The Project Track has more than one Commitment.",
       ]);
     });
@@ -202,7 +196,7 @@ describe("parseOnboarding", () => {
       "Set a date for the First User Milestone.",
       "Set a Commitment for the Project Track.",
       "Set a Commitment for the Networking Track.",
-      "Set a Commitment for the Application Track.",
+      "Set a Commitment for the Job Search Track.",
       "Set a Commitment for the Interview Prep Track.",
       "Enter your city or area.",
       "The search radius must be a whole number of miles from 1 to 500.",

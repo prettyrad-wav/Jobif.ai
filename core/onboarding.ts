@@ -128,12 +128,12 @@ function parseCommitments(value: unknown, errors: string[]): CommitmentChange[] 
       errors.push(`The ${TRACK_NAMES[track as Track]} Track has more than one Commitment.`);
       continue;
     }
-    const error = commitmentError(track, item.target, item.period);
+    const error = commitmentError(track, item.target);
     if (error) {
       errors.push(error);
       continue;
     }
-    byTrack.set(track, { track, target: item.target, period: item.period });
+    byTrack.set(track, { track, target: item.target });
   }
 
   const commitments: CommitmentChange[] = [];

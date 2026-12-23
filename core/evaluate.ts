@@ -1,5 +1,5 @@
 // Pure game logic: plain data in, plain data out, no file or network access.
-// The server, the dashboard and the daily Nudge task all call `evaluate`,
+// The browser and the daily evaluation both call `evaluate`,
 // so they always agree on Streaks, progress and Achievements.
 
 import {
@@ -9,14 +9,12 @@ import {
   type StreakRecords,
 } from "./achievements.ts";
 import { applicationStatus, type Application, type ApplicationStatus, type JobLead } from "./applications.ts";
-import { BLIND_75, isBlind75Problem, neetCodeUrl } from "./blind75.ts";
 import { commitmentHistory, currentCommitment, type Commitment } from "./commitments.ts";
-import { discoveryStatus, type DiscoveryStatus } from "./discovery.ts";
 import type { Contact } from "./contacts.ts";
 import type { Conversation } from "./conversations.ts";
 import { eventDate, googleCalendarUrl, isAttended, isDebriefPending, isPast, type Event } from "./events.ts";
 import { milestoneStatuses, type Milestone, type MilestoneStatus } from "./milestones.ts";
-import { nudgesFor, type Nudge, type PastWeek } from "./nudges.ts";
+import { isNeetCode150Problem, NEETCODE_150, problemUrl } from "./neetcode150.ts";
 import {
   addDays,
   isInPeriod,
@@ -28,11 +26,12 @@ import {
   type Period,
   type PeriodKind,
 } from "./period.ts";
-import { TRACKS, type Track } from "./tracks.ts";
+import { remindersFor, type PastWeek, type Reminder } from "./reminders.ts";
+import { TRACK_PERIODS, TRACKS, type Track } from "./tracks.ts";
 
-/** A Blind 75 problem the job seeker checked off. */
+/** A NeetCode 150 problem the job seeker checked off. */
 export interface SolvedProblem {
-  /** The problem's NeetCode slug, such as "two-integer-sum". */
+  /** The problem's LeetCode slug, such as "two-sum". */
   slug: string;
   /** When it was checked off, as an ISO timestamp. */
   solvedAt: string;
@@ -65,10 +64,6 @@ export interface JobHuntState {
   jobLeads: JobLead[];
   /** The Achievements recorded as earned so far. */
   achievements: EarnedAchievement[];
-  /** When Event discovery last ran, as an ISO timestamp, or null if it never has. */
-  eventsLastDiscoveredAt: string | null;
-  /** When Job Lead discovery last ran, as an ISO timestamp, or null if it never has. */
-  jobsLastDiscoveredAt: string | null;
   pushDays: PushDays;
 }
 
@@ -154,7 +149,7 @@ export interface Evaluation {
   tracks: TrackSummary[];
   /** The Milestones set during onboarding, with the ones due for a check-in marked. */
   milestones: MilestoneStatus[];
-  blind75: {
+  neetCode150: {
     categories: ChecklistCategory[];
   };
   /** Every Achievement in this version, earned or not, in trophy-shelf order. */
@@ -163,10 +158,6 @@ export interface Evaluation {
   events: ListedEvent[];
   /** Going Events whose date has passed and whose Event Debrief isn't filled in. The dashboard blocks until there are none. */
   pendingDebriefs: ListedEvent[];
-  /** When Event discovery last ran, and whether to remind the job seeker to run it again. */
-  eventDiscovery: DiscoveryStatus;
-  /** When Job Lead discovery last ran, and whether to remind the job seeker to run it again. */
-  jobDiscovery: DiscoveryStatus;
   /** Why the Project Track's Push-days couldn't be read, such as no linked repo, or null if they were. */
   pushDaysProblem: string | null;
   /** Every Contact, by name. */
@@ -177,8 +168,8 @@ export interface Evaluation {
   applications: ListedApplication[];
   /** Job Leads not applied to yet, in the order they were added. */
   jobLeads: JobLead[];
-  /** Today's Nudges for the notification and the "This week" panel, or none when there's nothing to act on. */
-  nudges: Nudge[];
+  /** Today's Reminders, or none when there's nothing to act on. */
+  reminders: Reminder[];
 }
 
 export function evaluate(state: JobHuntState, now: Date): Evaluation {
@@ -208,14 +199,13 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     // Falls back to the first Commitment only if the clock has gone back before it started.
     const current = currentCommitment(history, today) ?? history[0];
     const upcoming = history.find((c) => c.startsOn > today);
-    const upcomingCommitment = upcoming
-      ? { target: upcoming.target, period: upcoming.period, startsOn: upcoming.startsOn }
-      : null;
+    const upcomingCommitment = upcoming ? { target: upcoming.target, startsOn: upcoming.startsOn } : null;
+    const kind = TRACK_PERIODS[track];
 
     // When the Project Track's Push-days couldn't be read from GitHub, it shows its Commitment but
     // no progress or Streak: with nothing counted, every Period would look missed. Its weeks count
     // as missed for Full House, since none can be confirmed as met.
-    const ended = endedPeriods(history, today);
+    const ended = endedPeriods(history, kind, today);
     if (track === "project" && !state.pushDays.ok) {
       return {
         summary: { track, commitment: current, progress: null, streak: null, upcomingCommitment },
@@ -227,9 +217,9 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
 
     const dates = actionDates(state, track, timeZone);
     const doneIn = (period: Period) => dates.filter((date) => isInPeriod(date, period)).length;
-    const currentPeriod = periodContaining(today, current.period);
+    const currentPeriod = periodContaining(today, kind);
     const progress: Progress = {
-      period: current.period,
+      period: kind,
       periodStart: currentPeriod.start,
       periodEnd: currentPeriod.end,
       done: doneIn(currentPeriod),
@@ -242,7 +232,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     const pastWeekPeriod = weekContaining(addDays(today, -7));
     const pastCommitment = currentCommitment(history, pastWeekPeriod.start);
     const pastWeek = pastCommitment
-      ? { done: doneIn(pastWeekPeriod), target: pastCommitment.period === "week" ? pastCommitment.target : null }
+      ? { done: doneIn(pastWeekPeriod), target: kind === "week" ? pastCommitment.target : null }
       : null;
 
     const { streak, records } = judgeStreak(ended, doneIn);
@@ -256,12 +246,13 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
   }
 
   const solvedAt = new Map(state.solvedProblems.map((p) => [p.slug, p.solvedAt]));
-  const blind75 = {
-    categories: BLIND_75.map((category) => ({
+  const neetCode150 = {
+    categories: NEETCODE_150.map((category) => ({
       name: category.name,
       problems: category.problems.map((p) => ({
-        ...p,
-        url: neetCodeUrl(p.slug),
+        slug: p.slug,
+        title: p.title,
+        url: problemUrl(p),
         // `??` gives null when the Map has no entry for this slug.
         solvedAt: solvedAt.get(p.slug) ?? null,
       })),
@@ -281,7 +272,7 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     earnedFreeze: allRecords.some((r) => r.earnedFreeze),
   };
   const metEveryWeeklyCommitmentInOneWeek = anyWeekMetEveryWeeklyCommitment(summaries.map((s) => s.weeksMet));
-  const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isBlind75Problem));
+  const solved = new Set(state.solvedProblems.map((p) => p.slug).filter(isNeetCode150Problem));
   const milestones = milestoneStatuses(state.milestones, today);
   const eventsAttended = state.events.filter(isAttended).length;
   const pushDays = state.pushDays.ok ? state.pushDays.dates.length : 0;
@@ -313,8 +304,6 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
       contactsMet: state.contacts.filter((c) => c.eventId === e.id),
     }));
   const pendingDebriefs = events.filter((e) => isDebriefPending(e, today));
-  const eventDiscovery = discoveryStatus(state.eventsLastDiscoveredAt, now);
-  const jobDiscovery = discoveryStatus(state.jobsLastDiscoveredAt, now);
   const conversations = [...state.conversations].sort((a, b) => b.date.localeCompare(a.date));
 
   const contactsById = new Map(state.contacts.map((c) => [c.id, c]));
@@ -345,24 +334,20 @@ export function evaluate(state: JobHuntState, now: Date): Evaluation {
     today,
     tracks,
     milestones,
-    blind75,
+    neetCode150,
     achievements,
     events,
     pendingDebriefs,
-    eventDiscovery,
-    jobDiscovery,
     pushDaysProblem: state.pushDays.ok ? null : state.pushDays.problem,
     contacts,
     conversations,
     applications,
     jobLeads: state.jobLeads,
-    nudges: nudgesFor(
+    reminders: remindersFor(
       {
         tracks: summaries.map((s) => ({ ...s.summary, pastWeek: s.pastWeek })),
         pendingDebriefs,
         milestones,
-        eventDiscovery,
-        jobDiscovery,
       },
       today,
     ),
@@ -435,14 +420,14 @@ interface JudgedPeriod {
  * Each Commitment covers its Periods from `startsOn` up to where the next Commitment starts.
  * A Period is judged only once it has ended, so the one containing `today` is never included.
  */
-function endedPeriods(history: Commitment[], today: LocalDate): JudgedPeriod[] {
+function endedPeriods(history: Commitment[], kind: PeriodKind, today: LocalDate): JudgedPeriod[] {
   const result: JudgedPeriod[] = [];
   history.forEach((commitment, i) => {
     const nextStartsOn = history[i + 1]?.startsOn;
-    let period = periodContaining(commitment.startsOn, commitment.period);
+    let period = periodContaining(commitment.startsOn, kind);
     while (period.end < today && (nextStartsOn === undefined || period.end < nextStartsOn)) {
-      result.push({ period, kind: commitment.period, target: commitment.target });
-      period = nextPeriod(period, commitment.period);
+      result.push({ period, kind, target: commitment.target });
+      period = nextPeriod(period, kind);
     }
   });
   return result;
@@ -460,7 +445,7 @@ function actionDates(state: JobHuntState, track: Track, timeZone: string): Local
       return [...state.events.filter(isAttended).map(eventDate), ...state.conversations.map((c) => c.date)];
     case "project":
       return state.pushDays.ok ? state.pushDays.dates : [];
-    case "application":
+    case "jobSearch":
       // `appliedOn` is already a date in their zone. Every Application sent counts, whatever its status now.
       return state.applications.map((a) => a.appliedOn);
   }

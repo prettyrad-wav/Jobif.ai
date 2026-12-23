@@ -15,8 +15,6 @@ function jobHunt(overrides: Partial<JobHuntState> = {}): JobHuntState {
     solvedProblems: [],
     milestones: [],
     events: [],
-    eventsLastDiscoveredAt: null,
-    jobsLastDiscoveredAt: null,
     contacts: [],
     conversations: [],
     applications: [],
@@ -87,9 +85,9 @@ function contact(overrides: Partial<Contact> = {}): Contact {
   };
 }
 
-/** A Conversation with no Contact linked, unless `overrides` says otherwise. */
+/** A Conversation with Ada, unless `overrides` says otherwise. */
 function conversation(overrides: Partial<Conversation> = {}): Conversation {
-  return { id: "coffee", who: "Grace Hopper", date: "2026-11-20", notes: "", contactId: null, ...overrides };
+  return { id: "coffee", contactId: "ada", date: "2026-11-20", notes: "", ...overrides };
 }
 
 /** The Achievement with `id`, as `evaluate` reports it at `now`. */
@@ -102,6 +100,16 @@ function interviewPrep(state: JobHuntState, now: string) {
   return evaluate(state, new Date(now)).tracks.find((t) => t.track === "interviewPrep")!;
 }
 
+/** One Conversation per date. */
+function conversationsOn(...dates: string[]): Conversation[] {
+  return dates.map((date, i) => conversation({ id: `conversation-${i}`, date }));
+}
+
+/** The Networking Track's summary at `now`. */
+function networking(state: JobHuntState, now: string) {
+  return evaluate(state, new Date(now)).tracks.find((t) => t.track === "networking")!;
+}
+
 describe("evaluate", () => {
   it("returns the four Tracks for an empty job hunt", () => {
     const result = evaluate(jobHunt(), new Date("2026-11-18T12:00:00Z"));
@@ -109,7 +117,7 @@ describe("evaluate", () => {
     expect(result.tracks.map((t) => t.track)).toEqual([
       "project",
       "networking",
-      "application",
+      "jobSearch",
       "interviewPrep",
     ]);
   });
@@ -240,10 +248,10 @@ describe("evaluate", () => {
     });
 
     it("never changes a Streak, even when a Milestone is long past due", () => {
-      const commitments = [{ track: "interviewPrep" as const, target: 1, period: "week" as const, startsOn: "2026-11-02" }];
+      const commitments = [{ track: "interviewPrep" as const, target: 1, startsOn: "2026-11-02" }];
       const solvedProblems = [
-        { slug: "two-integer-sum", solvedAt: "2026-11-03T09:00:00Z" },
-        { slug: "is-anagram", solvedAt: "2026-11-10T09:00:00Z" },
+        { slug: "two-sum", solvedAt: "2026-11-03T09:00:00Z" },
+        { slug: "valid-anagram", solvedAt: "2026-11-10T09:00:00Z" },
       ];
       const missedMilestones = [
         { kind: "mvp" as const, targetDate: "2026-11-05" },
@@ -276,18 +284,18 @@ describe("evaluate", () => {
     it("still shows a Commitment change waiting for the next Period", () => {
       const state = jobHunt({
         commitments: [
-          { track: "project", target: 2, period: "week", startsOn: "2026-11-02" },
-          { track: "project", target: 3, period: "week", startsOn: "2026-11-30" },
+          { track: "project", target: 2, startsOn: "2026-11-02" },
+          { track: "project", target: 3, startsOn: "2026-11-30" },
         ],
         pushDays: { ok: false, problem: "Link your project repo in Settings to count your Push-days." },
       });
 
       const project = evaluate(state, new Date("2026-11-26T12:00:00Z")).tracks.find((t) => t.track === "project");
       expect(project).toMatchObject({
-        commitment: { target: 2, period: "week" },
+        commitment: { target: 2 },
         progress: null,
         streak: null,
-        upcomingCommitment: { target: 3, period: "week", startsOn: "2026-11-30" },
+        upcomingCommitment: { target: 3, startsOn: "2026-11-30" },
       });
     });
   });
@@ -295,11 +303,11 @@ describe("evaluate", () => {
   describe("Interview Prep Commitment progress", () => {
     it("counts problems solved in the current weekly Period against the target", () => {
       const state = jobHunt({
-        commitments: [{ track: "interviewPrep", target: 5, period: "week", startsOn: "2026-11-23" }],
+        commitments: [{ track: "interviewPrep", target: 5, startsOn: "2026-11-23" }],
         solvedProblems: [
-          { slug: "two-integer-sum", solvedAt: "2026-11-23T09:00:00Z" }, // Monday
-          { slug: "is-anagram", solvedAt: "2026-11-25T18:00:00Z" }, // Wednesday
-          { slug: "duplicate-integer", solvedAt: "2026-11-20T10:00:00Z" }, // last Friday
+          { slug: "two-sum", solvedAt: "2026-11-23T09:00:00Z" }, // Monday
+          { slug: "valid-anagram", solvedAt: "2026-11-25T18:00:00Z" }, // Wednesday
+          { slug: "contains-duplicate", solvedAt: "2026-11-20T10:00:00Z" }, // last Friday
         ],
       });
 
@@ -316,7 +324,7 @@ describe("evaluate", () => {
 
     it("has no progress until a Commitment is set", () => {
       const state = jobHunt({
-        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-23T09:00:00Z" }],
+        solvedProblems: [{ slug: "two-sum", solvedAt: "2026-11-23T09:00:00Z" }],
       });
 
       expect(interviewPrep(state, "2026-11-26T12:00:00Z").progress).toBeNull();
@@ -325,9 +333,9 @@ describe("evaluate", () => {
     it("starts a fresh Period at midnight between Sunday and Monday", () => {
       const state = jobHunt({
         settings: { timeZone: "America/New_York", onboardedAt: null },
-        commitments: [{ track: "interviewPrep", target: 3, period: "week", startsOn: "2026-11-23" }],
+        commitments: [{ track: "interviewPrep", target: 3, startsOn: "2026-11-23" }],
         // 23:59 on Sunday 29 November in New York
-        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-30T04:59:00Z" }],
+        solvedProblems: [{ slug: "two-sum", solvedAt: "2026-11-30T04:59:00Z" }],
       });
 
       // Still Sunday 23:59:30 in New York: the solve counts this week.
@@ -342,10 +350,10 @@ describe("evaluate", () => {
     it("places Periods and solves in the user's time zone, not UTC", () => {
       // 01:00 UTC on Monday 30 November is still Sunday evening in Los Angeles,
       // and already Monday morning in Tokyo.
-      const solvedProblems = [{ slug: "two-integer-sum", solvedAt: "2026-11-30T01:00:00Z" }];
+      const solvedProblems = [{ slug: "two-sum", solvedAt: "2026-11-30T01:00:00Z" }];
       // `as const` keeps "interviewPrep" as that exact value instead of widening it to any string,
       // which is what the Commitment type needs.
-      const commitments = [{ track: "interviewPrep" as const, target: 3, period: "week" as const, startsOn: "2026-11-23" }];
+      const commitments = [{ track: "interviewPrep" as const, target: 3, startsOn: "2026-11-23" }];
       const now = "2026-11-30T02:00:00Z";
 
       const losAngeles = jobHunt({ settings: { timeZone: "America/Los_Angeles", onboardedAt: null }, commitments, solvedProblems });
@@ -358,53 +366,18 @@ describe("evaluate", () => {
       const lateSunday = jobHunt({
         settings: { timeZone: "Asia/Tokyo", onboardedAt: null },
         commitments,
-        solvedProblems: [{ slug: "is-anagram", solvedAt: "2026-11-29T14:30:00Z" }], // 23:30 Sunday in Tokyo
+        solvedProblems: [{ slug: "valid-anagram", solvedAt: "2026-11-29T14:30:00Z" }], // 23:30 Sunday in Tokyo
       });
       expect(interviewPrep(lateSunday, now).progress).toMatchObject({ periodStart: "2026-11-30", done: 0 });
     });
 
-    it("counts a monthly Commitment over the calendar month in the user's time zone", () => {
-      const state = jobHunt({
-        settings: { timeZone: "America/New_York", onboardedAt: null },
-        commitments: [{ track: "interviewPrep", target: 12, period: "month", startsOn: "2026-11-01" }],
-        solvedProblems: [
-          { slug: "two-integer-sum", solvedAt: "2026-12-01T05:00:00Z" }, // 00:00 on 1 December in New York
-          { slug: "is-anagram", solvedAt: "2026-12-31T23:00:00Z" }, // 18:00 on 31 December in New York
-          { slug: "duplicate-integer", solvedAt: "2026-12-01T04:59:00Z" }, // 23:59 on 30 November in New York
-          { slug: "anagram-groups", solvedAt: "2027-01-01T05:00:00Z" }, // 00:00 on 1 January in New York
-        ],
-      });
-
-      expect(interviewPrep(state, "2026-12-15T12:00:00Z").progress).toEqual({
-        period: "month",
-        periodStart: "2026-12-01",
-        periodEnd: "2026-12-31",
-        done: 2,
-        target: 12,
-        status: "inProgress",
-      });
-    });
-
-    it("ends February on its last day, including in leap years", () => {
-      const commitments = [{ track: "interviewPrep" as const, target: 4, period: "month" as const, startsOn: "2027-01-01" }];
-
-      expect(interviewPrep(jobHunt({ commitments }), "2027-02-10T12:00:00Z").progress).toMatchObject({
-        periodStart: "2027-02-01",
-        periodEnd: "2027-02-28",
-      });
-      expect(interviewPrep(jobHunt({ commitments }), "2028-02-10T12:00:00Z").progress).toMatchObject({
-        periodStart: "2028-02-01",
-        periodEnd: "2028-02-29",
-      });
-    });
-
     it("keeps the Period in progress even when the target is already met or can't be met", () => {
-      const commitments = [{ track: "interviewPrep" as const, target: 1, period: "week" as const, startsOn: "2026-11-23" }];
+      const commitments = [{ track: "interviewPrep" as const, target: 1, startsOn: "2026-11-23" }];
       const met = jobHunt({
         commitments,
         solvedProblems: [
-          { slug: "two-integer-sum", solvedAt: "2026-11-23T09:00:00Z" },
-          { slug: "is-anagram", solvedAt: "2026-11-24T09:00:00Z" },
+          { slug: "two-sum", solvedAt: "2026-11-23T09:00:00Z" },
+          { slug: "valid-anagram", solvedAt: "2026-11-24T09:00:00Z" },
         ],
       });
       expect(interviewPrep(met, "2026-11-25T12:00:00Z").progress).toMatchObject({ done: 2, status: "inProgress" });
@@ -418,7 +391,7 @@ describe("evaluate", () => {
   describe("Streaks", () => {
     /** A weekly Interview Prep Commitment of `target`, starting on the Monday `startsOn`. */
     function weekly(target: number, startsOn: string) {
-      return { track: "interviewPrep" as const, target, period: "week" as const, startsOn };
+      return { track: "interviewPrep" as const, target, startsOn };
     }
 
     /** One solved problem per date, each at noon UTC. */
@@ -536,7 +509,7 @@ describe("evaluate", () => {
 
       const summary = interviewPrep(state, "2026-11-26T12:00:00Z");
       expect(summary.progress).toMatchObject({ done: 1, target: 3 });
-      expect(summary.upcomingCommitment).toEqual({ target: 1, period: "week", startsOn: "2026-11-30" });
+      expect(summary.upcomingCommitment).toEqual({ target: 1, startsOn: "2026-11-30" });
     });
 
     it("has no upcoming Commitment once a change takes effect", () => {
@@ -547,15 +520,15 @@ describe("evaluate", () => {
 
     it("judges monthly Commitments over calendar months", () => {
       const state = jobHunt({
-        commitments: [{ track: "interviewPrep", target: 2, period: "month", startsOn: "2026-09-01" }],
-        solvedProblems: solvesOn(
+        commitments: [{ track: "networking", target: 2, startsOn: "2026-09-01" }],
+        conversations: conversationsOn(
           "2026-09-01", "2026-09-30", // September: 2 of 2, met
           "2026-10-01", "2026-10-31", // October: 2 of 2, met
           "2026-11-01", // November: still in progress
         ),
       });
 
-      const summary = interviewPrep(state, "2026-11-30T12:00:00Z");
+      const summary = networking(state, "2026-11-30T12:00:00Z");
       expect(summary.streak).toEqual({ count: 2, freezes: 0 });
       expect(summary.progress).toEqual({
         period: "month",
@@ -570,36 +543,35 @@ describe("evaluate", () => {
     it("judges February and month ends in the user's time zone", () => {
       const state = jobHunt({
         settings: { timeZone: "America/New_York", onboardedAt: null },
-        commitments: [{ track: "interviewPrep", target: 1, period: "month", startsOn: "2027-02-01" }],
-        // 23:30 on Sunday 28 February in New York, though it's already March in UTC.
-        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2027-03-01T04:30:00Z" }],
+        commitments: [{ track: "networking", target: 1, startsOn: "2027-02-01" }],
+        conversations: conversationsOn("2027-02-28"),
       });
 
       // 1 March in New York: February has ended and was met.
-      expect(interviewPrep(state, "2027-03-01T05:00:00Z").streak).toEqual({ count: 1, freezes: 0 });
-      // Still 28 February in New York: February isn't judged yet.
-      expect(interviewPrep(state, "2027-03-01T04:45:00Z").streak).toEqual({ count: 0, freezes: 0 });
+      expect(networking(state, "2027-03-01T05:00:00Z").streak).toEqual({ count: 1, freezes: 0 });
+      // Still 28 February in New York, though it's already March in UTC: February isn't judged yet.
+      expect(networking(state, "2027-03-01T04:45:00Z").streak).toEqual({ count: 0, freezes: 0 });
     });
 
     describe("Streak Achievements", () => {
       // Thursday 26 November 2026: the week of 23 Nov and the month of November are in progress.
       const now = "2026-11-26T12:00:00Z";
 
-      /** A weekly Commitment of 1 met in each of the `n` weeks before this one. */
+      /** A weekly Interview Prep Commitment of 1 met in each of the `n` weeks before this one. */
       function weeksMet(n: number) {
         const firstMonday = addDays("2026-11-23", -7 * n);
         const mondays = Array.from({ length: n }, (_, i) => addDays(firstMonday, 7 * i));
         return jobHunt({ commitments: [weekly(1, firstMonday)], solvedProblems: solvesOn(...mondays) });
       }
 
-      /** A monthly Commitment of 1 met in each of the `n` months before this one. */
+      /** A monthly Networking Commitment of 1 met in each of the `n` months before this one. */
       function monthsMet(n: number) {
         // Month 10 is November, since Date.UTC counts months from 0; day 2 is the 2nd of each month.
         const seconds = Array.from({ length: n }, (_, i) => new Date(Date.UTC(2026, 10 - n + i, 2)).toISOString().slice(0, 10));
         const firstMonth = `${seconds[0].slice(0, 7)}-01`;
         return jobHunt({
-          commitments: [{ track: "interviewPrep", target: 1, period: "month", startsOn: firstMonth }],
-          solvedProblems: solvesOn(...seconds),
+          commitments: [{ track: "networking", target: 1, startsOn: firstMonth }],
+          conversations: conversationsOn(...seconds),
         });
       }
 
@@ -652,22 +624,6 @@ describe("evaluate", () => {
         expect(achievement(state, now, "onFire").isNew).toBe(true);
       });
 
-      it("judges each Period against its own kind's threshold after switching from weekly to monthly", () => {
-        const state = jobHunt({
-          commitments: [
-            weekly(1, "2026-08-31"),
-            { track: "interviewPrep", target: 1, period: "month", startsOn: "2026-10-01" },
-          ],
-          // Weeks of 31 Aug, 7, 14 and 21 Sep met (the week of 28 Sep straddles the switch and
-          // isn't judged), then October met: a Streak of 5, judged monthly at the end. 5 isn't
-          // 8 weekly Periods, but it is past the monthly 4.
-          solvedProblems: solvesOn("2026-08-31", "2026-09-07", "2026-09-14", "2026-09-21", "2026-10-02"),
-        });
-
-        expect(interviewPrep(state, now).streak).toEqual({ count: 5, freezes: 1 });
-        expect(achievement(state, now, "unstoppable").isNew).toBe(true);
-      });
-
       it("earns Insured with the first Streak Freeze, not before", () => {
         expect(achievement(weeksMet(3), now, "insured").earnedAt).toBeNull();
         expect(achievement(weeksMet(4), now, "insured").isNew).toBe(true);
@@ -684,7 +640,7 @@ describe("evaluate", () => {
 
       describe("Full House", () => {
         /** A weekly Project Commitment of 1 Push-day from 2 November. */
-        const weeklyProject = { track: "project" as const, target: 1, period: "week" as const, startsOn: "2026-11-02" };
+        const weeklyProject = { track: "project" as const, target: 1, startsOn: "2026-11-02" };
 
         it("is earned when every weekly Commitment is met in the same week", () => {
           const state = jobHunt({
@@ -712,7 +668,7 @@ describe("evaluate", () => {
             commitments: [
               weeklyProject,
               weekly(1, "2026-11-02"),
-              { track: "networking", target: 5, period: "month", startsOn: "2026-11-01" },
+              { track: "networking", target: 5, startsOn: "2026-11-01" },
             ],
             // Both weekly Commitments met in the week of 16 Nov; no Events or Conversations at all.
             pushDays: { ok: true, dates: ["2026-11-17"] },
@@ -726,11 +682,11 @@ describe("evaluate", () => {
           const state = jobHunt({
             commitments: [
               weeklyProject,
-              { track: "interviewPrep", target: 1, period: "month", startsOn: "2026-11-01" },
+              { track: "networking", target: 1, startsOn: "2026-11-01" },
             ],
-            // The weekly Project Commitment and the monthly one both met.
+            // The weekly Project Commitment and the monthly Networking one both met.
             pushDays: { ok: true, dates: ["2026-11-17"] },
-            solvedProblems: solvesOn("2026-11-18"),
+            conversations: conversationsOn("2026-11-18"),
           });
 
           expect(achievement(state, now, "fullHouse").earnedAt).toBeNull();
@@ -759,8 +715,8 @@ describe("evaluate", () => {
 
         it("isn't earned without any weekly Commitment", () => {
           const state = jobHunt({
-            commitments: [{ track: "interviewPrep", target: 1, period: "month", startsOn: "2026-10-01" }],
-            solvedProblems: solvesOn("2026-10-02"),
+            commitments: [{ track: "networking", target: 1, startsOn: "2026-10-01" }],
+            conversations: conversationsOn("2026-10-02"),
           });
 
           expect(achievement(state, now, "fullHouse").earnedAt).toBeNull();
@@ -769,15 +725,15 @@ describe("evaluate", () => {
     });
   });
 
-  describe("Blind 75 checklist", () => {
+  describe("NeetCode 150 checklist", () => {
     const now = new Date("2026-11-26T12:00:00Z");
 
-    it("lists all 75 problems grouped by NeetCode category, each linking to NeetCode", () => {
-      const { categories } = evaluate(jobHunt(), now).blind75;
+    it("lists all 150 problems grouped by NeetCode category", () => {
+      const { categories } = evaluate(jobHunt(), now).neetCode150;
       const problems = categories.flatMap((c) => c.problems);
 
-      expect(problems).toHaveLength(75);
-      expect(new Set(problems.map((p) => p.slug)).size).toBe(75);
+      expect(problems).toHaveLength(150);
+      expect(new Set(problems.map((p) => p.slug)).size).toBe(150);
       expect(categories.map((c) => c.name)).toEqual([
         "Arrays & Hashing",
         "Two Pointers",
@@ -799,23 +755,37 @@ describe("evaluate", () => {
         "Bit Manipulation",
       ]);
       expect(categories[0].problems[0]).toEqual({
-        slug: "duplicate-integer",
+        slug: "contains-duplicate",
         title: "Contains Duplicate",
-        url: "https://neetcode.io/problems/duplicate-integer/question",
+        url: "https://leetcode.com/problems/contains-duplicate/",
         solvedAt: null,
       });
-      for (const problem of problems) {
-        expect(problem.url).toBe(`https://neetcode.io/problems/${problem.slug}/question`);
-      }
+    });
+
+    it("links each problem to LeetCode, or to NeetCode's free version when LeetCode's needs a subscription", () => {
+      const problems = evaluate(jobHunt(), now).neetCode150.categories.flatMap((c) => c.problems);
+      const onLeetCode = problems.filter((p) => p.url === `https://leetcode.com/problems/${p.slug}/`);
+      const elsewhere = problems.filter((p) => !onLeetCode.includes(p));
+
+      expect(onLeetCode).toHaveLength(143);
+      expect(Object.fromEntries(elsewhere.map((p) => [p.slug, p.url]))).toEqual({
+        "encode-and-decode-strings": "https://neetcode.io/problems/string-encode-and-decode/question",
+        "walls-and-gates": "https://neetcode.io/problems/islands-and-treasure/question",
+        "number-of-connected-components-in-an-undirected-graph": "https://neetcode.io/problems/count-connected-components/question",
+        "graph-valid-tree": "https://neetcode.io/problems/valid-tree/question",
+        "alien-dictionary": "https://neetcode.io/problems/foreign-dictionary/question",
+        "meeting-rooms": "https://neetcode.io/problems/meeting-schedule/question",
+        "meeting-rooms-ii": "https://neetcode.io/problems/meeting-schedule-ii/question",
+      });
     });
 
     it("marks checked-off problems with when they were solved", () => {
       const state = jobHunt({
-        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-23T09:00:00Z" }],
+        solvedProblems: [{ slug: "two-sum", solvedAt: "2026-11-23T09:00:00Z" }],
       });
 
-      const problems = evaluate(state, now).blind75.categories.flatMap((c) => c.problems);
-      expect(problems.find((p) => p.slug === "two-integer-sum")?.solvedAt).toBe("2026-11-23T09:00:00Z");
+      const problems = evaluate(state, now).neetCode150.categories.flatMap((c) => c.problems);
+      expect(problems.find((p) => p.slug === "two-sum")?.solvedAt).toBe("2026-11-23T09:00:00Z");
       expect(problems.filter((p) => p.solvedAt !== null)).toHaveLength(1);
     });
   });
@@ -827,7 +797,7 @@ describe("evaluate", () => {
 
     it("counts Push-days in the current weekly Period against the target", () => {
       const state = jobHunt({
-        commitments: [{ track: "project", target: 4, period: "week", startsOn: "2026-11-16" }],
+        commitments: [{ track: "project", target: 4, startsOn: "2026-11-16" }],
         // Last Sunday, then Monday and Wednesday of this week.
         pushDays: { ok: true, dates: ["2026-11-22", "2026-11-23", "2026-11-25"] },
       });
@@ -844,7 +814,7 @@ describe("evaluate", () => {
 
     it("builds a Streak, and earns a Streak Freeze, from weeks with enough Push-days", () => {
       const state = jobHunt({
-        commitments: [{ track: "project", target: 2, period: "week", startsOn: "2026-10-26" }],
+        commitments: [{ track: "project", target: 2, startsOn: "2026-10-26" }],
         pushDays: {
           ok: true,
           // Two Push-days in each of the four weeks from 26 October to 22 November.
@@ -857,7 +827,7 @@ describe("evaluate", () => {
 
     it("shows no progress or Streak, and says why, when the Push-days couldn't be read", () => {
       const state = jobHunt({
-        commitments: [{ track: "project", target: 2, period: "week", startsOn: "2026-10-26" }],
+        commitments: [{ track: "project", target: 2, startsOn: "2026-10-26" }],
         pushDays: { ok: false, problem: "Link your project repo in Settings to count your Push-days." },
       });
 
@@ -873,13 +843,9 @@ describe("evaluate", () => {
   });
 
   describe("Networking Commitment progress", () => {
-    function networking(state: JobHuntState, now: string) {
-      return evaluate(state, new Date(now)).tracks.find((t) => t.track === "networking")!;
-    }
-
     it("counts only Events confirmed as attended in an Event Debrief, on the Event's date", () => {
       const state = jobHunt({
-        commitments: [{ track: "networking", target: 2, period: "month", startsOn: "2026-11-01" }],
+        commitments: [{ track: "networking", target: 2, startsOn: "2026-11-01" }],
         events: [
           event({ id: "attended", startsAt: "2026-11-10T18:30", status: "going", debrief: debrief({ attended: true }) }),
           event({ id: "skipped", startsAt: "2026-11-12T18:30", status: "going", debrief: debrief({ attended: false }) }),
@@ -899,12 +865,43 @@ describe("evaluate", () => {
       });
     });
 
+    it("counts over the calendar month in the user's time zone", () => {
+      const state = jobHunt({
+        settings: { timeZone: "America/New_York", onboardedAt: null },
+        commitments: [{ track: "networking", target: 12, startsOn: "2026-11-01" }],
+        conversations: conversationsOn("2026-11-30", "2026-12-01", "2026-12-31", "2027-01-01"),
+      });
+
+      // 23:59 on 31 December in New York, though it's already January in UTC.
+      expect(networking(state, "2027-01-01T04:59:00Z").progress).toEqual({
+        period: "month",
+        periodStart: "2026-12-01",
+        periodEnd: "2026-12-31",
+        done: 2,
+        target: 12,
+        status: "inProgress",
+      });
+    });
+
+    it("ends February on its last day, including in leap years", () => {
+      const commitments = [{ track: "networking" as const, target: 4, startsOn: "2027-01-01" }];
+
+      expect(networking(jobHunt({ commitments }), "2027-02-10T12:00:00Z").progress).toMatchObject({
+        periodStart: "2027-02-01",
+        periodEnd: "2027-02-28",
+      });
+      expect(networking(jobHunt({ commitments }), "2028-02-10T12:00:00Z").progress).toMatchObject({
+        periodStart: "2028-02-01",
+        periodEnd: "2028-02-29",
+      });
+    });
+
     it("builds a Streak from attended Events", () => {
       const state = jobHunt({
-        commitments: [{ track: "networking", target: 1, period: "week", startsOn: "2026-11-09" }],
+        commitments: [{ track: "networking", target: 1, startsOn: "2026-09-01" }],
         events: [
-          event({ id: "week-1", startsAt: "2026-11-10T18:30", status: "going", debrief: debrief() }),
-          event({ id: "week-2", startsAt: "2026-11-19T18:30", status: "going", debrief: debrief() }),
+          event({ id: "september", startsAt: "2026-09-10T18:30", status: "going", debrief: debrief() }),
+          event({ id: "october", startsAt: "2026-10-19T18:30", status: "going", debrief: debrief() }),
         ],
       });
 
@@ -913,13 +910,13 @@ describe("evaluate", () => {
 
     it("counts Conversations on the day they happened, alongside attended Events", () => {
       const state = jobHunt({
-        commitments: [{ track: "networking", target: 3, period: "week", startsOn: "2026-11-23" }],
+        commitments: [{ track: "networking", target: 3, startsOn: "2026-11-01" }],
         events: [event({ startsAt: "2026-11-24T18:30", status: "going", debrief: debrief() })],
         conversations: [
           conversation({ id: "monday", date: "2026-11-23" }),
           conversation({ id: "wednesday", date: "2026-11-25" }),
-          // Last week.
-          conversation({ id: "sunday", date: "2026-11-22" }),
+          // Last month.
+          conversation({ id: "october", date: "2026-10-31" }),
         ],
       });
 
@@ -927,14 +924,14 @@ describe("evaluate", () => {
     });
   });
 
-  describe("Application Commitment progress", () => {
-    function applicationTrack(state: JobHuntState, now: string) {
-      return evaluate(state, new Date(now)).tracks.find((t) => t.track === "application")!;
+  describe("Job Search Commitment progress", () => {
+    function jobSearchTrack(state: JobHuntState, now: string) {
+      return evaluate(state, new Date(now)).tracks.find((t) => t.track === "jobSearch")!;
     }
 
     it("counts Applications by the date they were applied", () => {
       const state = jobHunt({
-        commitments: [{ track: "application", target: 5, period: "week", startsOn: "2026-11-02" }],
+        commitments: [{ track: "jobSearch", target: 5, startsOn: "2026-11-02" }],
         applications: [
           application({ id: "monday", appliedOn: "2026-11-23" }),
           // Its status doesn't matter: a rejected Application was still sent.
@@ -943,7 +940,7 @@ describe("evaluate", () => {
         ],
       });
 
-      expect(applicationTrack(state, "2026-11-26T12:00:00Z").progress).toMatchObject({
+      expect(jobSearchTrack(state, "2026-11-26T12:00:00Z").progress).toMatchObject({
         periodStart: "2026-11-23",
         periodEnd: "2026-11-29",
         done: 2,
@@ -1156,7 +1153,7 @@ describe("evaluate", () => {
     });
 
     it("newly earns First Solve when the first problem is checked off", () => {
-      const state = jobHunt({ solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-25T09:00:00Z" }] });
+      const state = jobHunt({ solvedProblems: [{ slug: "two-sum", solvedAt: "2026-11-25T09:00:00Z" }] });
 
       expect(achievement(state, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-26T12:00:00.000Z", isNew: true });
     });
@@ -1165,15 +1162,15 @@ describe("evaluate", () => {
       const achievements = evaluate(jobHunt(), new Date(now)).achievements;
       const trackOf = (id: string) => achievements.find((a) => a.id === id)?.track;
 
-      // First Push, 4 Milestone, 7 Networking, 10 Application, First Solve, 18 Category Cleared, Halfway There, Blind 75, 4 Streak, Full House
+      // First Push, 4 Milestone, 7 Networking, 10 Job Search, First Solve, 18 Category Cleared, Halfway There, NeetCode 150, 4 Streak, Full House
       expect(achievements).toHaveLength(48);
       expect(["firstPush", "mvpShipped", "firstRealUser", "rightOnTime", "comeback"].map(trackOf)).toEqual(Array(5).fill("project"));
       expect(["showedUp", "helloWorld", "inTheWild", "theyWroteBack", "regular5", "regular10", "regular25"].map(trackOf)).toEqual(
         Array(7).fill("networking"),
       );
-      const application = ["shotTaken", "volume10", "volume25", "volume50", "volume100", "warmIntro", "callback", "thickSkin", "offer", "hired"];
-      expect(application.map(trackOf)).toEqual(Array(10).fill("application"));
-      expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "blind75"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
+      const jobSearch = ["shotTaken", "volume10", "volume25", "volume50", "volume100", "warmIntro", "callback", "thickSkin", "offer", "hired"];
+      expect(jobSearch.map(trackOf)).toEqual(Array(10).fill("jobSearch"));
+      expect(["firstSolve", "categoryCleared:stack", "halfwayThere", "neetCode150"].map(trackOf)).toEqual(Array(4).fill("interviewPrep"));
       expect(["onFire", "unstoppable", "habitFormed", "insured", "fullHouse"].map(trackOf)).toEqual(Array(5).fill(null));
     });
 
@@ -1181,7 +1178,7 @@ describe("evaluate", () => {
       const recorded = [{ id: "firstSolve", earnedAt: "2026-11-25T09:00:05.000Z" }];
 
       const stillSolved = jobHunt({
-        solvedProblems: [{ slug: "two-integer-sum", solvedAt: "2026-11-25T09:00:00Z" }],
+        solvedProblems: [{ slug: "two-sum", solvedAt: "2026-11-25T09:00:00Z" }],
         achievements: recorded,
       });
       expect(achievement(stillSolved, now, "firstSolve")).toMatchObject({ earnedAt: "2026-11-25T09:00:05.000Z", isNew: false });
@@ -1260,7 +1257,7 @@ describe("evaluate", () => {
       }
 
       it("earns Shot Taken for the first Application", () => {
-        expect(achievement(jobHunt(), now, "shotTaken")).toMatchObject({ name: "Shot Taken", track: "application", earnedAt: null });
+        expect(achievement(jobHunt(), now, "shotTaken")).toMatchObject({ name: "Shot Taken", track: "jobSearch", earnedAt: null });
         expect(achievement(jobHunt({ applications: applications(1) }), now, "shotTaken").isNew).toBe(true);
       });
 
@@ -1270,7 +1267,7 @@ describe("evaluate", () => {
           expect(achievement(jobHunt({ applications: applications(needed - 1) }), now, id).earnedAt).toBeNull();
           expect(achievement(jobHunt({ applications: applications(needed, "rejected") }), now, id)).toMatchObject({
             name: `Volume (${needed})`,
-            track: "application",
+            track: "jobSearch",
             isNew: true,
           });
         }
@@ -1279,7 +1276,7 @@ describe("evaluate", () => {
       it("earns Warm Intro for the first Application with a Referral", () => {
         expect(achievement(jobHunt({ applications: applications(3) }), now, "warmIntro")).toMatchObject({
           name: "Warm Intro",
-          track: "application",
+          track: "jobSearch",
           earnedAt: null,
         });
         const referred = jobHunt({ contacts: [contact()], applications: [application({ referralContactId: "ada" })] });
@@ -1315,16 +1312,22 @@ describe("evaluate", () => {
       });
     });
 
-    describe("Blind 75 progress", () => {
+    describe("NeetCode 150 progress", () => {
       /** Checks off the given problems, all solved the day before `now`. */
       function solved(...slugs: string[]) {
         return jobHunt({ solvedProblems: slugs.map((slug) => ({ slug, solvedAt: "2026-11-25T09:00:00Z" })) });
       }
 
-      const twoPointers = ["is-palindrome", "three-integer-sum", "max-water-container"];
+      const twoPointers = [
+        "valid-palindrome",
+        "two-sum-ii-input-array-is-sorted",
+        "3sum",
+        "container-with-most-water",
+        "trapping-rain-water",
+      ];
 
       it("earns Category Cleared for a category only once every problem in it is done", () => {
-        expect(achievement(solved("is-palindrome", "three-integer-sum"), now, "categoryCleared:two-pointers")).toMatchObject({
+        expect(achievement(solved(...twoPointers.slice(0, -1)), now, "categoryCleared:two-pointers")).toMatchObject({
           name: "Category Cleared: Two Pointers",
           earnedAt: null,
         });
@@ -1335,7 +1338,7 @@ describe("evaluate", () => {
         expect(achievement(state, now, "categoryCleared:sliding-window").earnedAt).toBeNull();
       });
 
-      it("has a separate Category Cleared for each of the 18 Blind 75 categories", () => {
+      it("has a separate Category Cleared for each of the 18 NeetCode 150 categories", () => {
         const ids = evaluate(jobHunt(), new Date(now)).achievements.map((a) => a.id).filter((id) => id.startsWith("categoryCleared:"));
 
         expect(ids).toHaveLength(18);
@@ -1344,140 +1347,130 @@ describe("evaluate", () => {
         expect(ids).toContain("categoryCleared:1-d-dynamic-programming");
       });
 
-      // Every Blind 75 slug, in checklist order, from the checklist `evaluate` returns.
-      const allSlugs = evaluate(jobHunt(), new Date(now)).blind75.categories.flatMap((c) => c.problems.map((p) => p.slug));
+      // Every NeetCode 150 slug, in checklist order, from the checklist `evaluate` returns.
+      const allSlugs = evaluate(jobHunt(), new Date(now)).neetCode150.categories.flatMap((c) => c.problems.map((p) => p.slug));
 
-      it("earns Halfway There at 38 of the 75 problems, not 37", () => {
-        expect(achievement(solved(...allSlugs.slice(0, 37)), now, "halfwayThere").earnedAt).toBeNull();
-        expect(achievement(solved(...allSlugs.slice(0, 38)), now, "halfwayThere").isNew).toBe(true);
+      it("earns Halfway There at 75 of the 150 problems, not 74", () => {
+        expect(achievement(solved(...allSlugs.slice(0, 74)), now, "halfwayThere").earnedAt).toBeNull();
+        expect(achievement(solved(...allSlugs.slice(0, 75)), now, "halfwayThere").isNew).toBe(true);
       });
 
-      it("earns Blind 75 only when all 75 are done", () => {
-        expect(achievement(solved(...allSlugs.slice(0, 74)), now, "blind75").earnedAt).toBeNull();
-        expect(achievement(solved(...allSlugs), now, "blind75").isNew).toBe(true);
+      it("earns NeetCode 150 only when all 150 are done", () => {
+        expect(achievement(solved(...allSlugs.slice(0, 149)), now, "neetCode150").earnedAt).toBeNull();
+        expect(achievement(solved(...allSlugs), now, "neetCode150").isNew).toBe(true);
       });
 
-      it("counts only problems on the Blind 75 list", () => {
-        const state = solved(...allSlugs.slice(0, 37), "not-a-blind-75-problem");
+      it("counts only problems on the NeetCode 150 list", () => {
+        const state = solved(...allSlugs.slice(0, 74), "not-a-neetcode-150-problem");
 
         expect(achievement(state, now, "halfwayThere").earnedAt).toBeNull();
       });
     });
   });
 
-  describe("Nudges", () => {
+  describe("Reminders", () => {
     // The week of Monday 30 November to Sunday 6 December 2026.
-    const applyFourAWeek = { track: "application" as const, target: 4, period: "week" as const, startsOn: "2026-11-23" };
+    const applyFourAWeek = { track: "jobSearch" as const, target: 4, startsOn: "2026-11-23" };
 
     /** Applications sent on each of `dates`. */
     function appliedOn(...dates: string[]): Application[] {
       return dates.map((date, i) => application({ id: `app-${i}`, appliedOn: date, statusChangedOn: date }));
     }
 
-    /** Discovery that a test leaves at never run counts as run at `instant`, so only the discovery tests see its Nudges. */
-    function nudgesOn(state: JobHuntState, instant: string) {
-      const discovered = {
-        eventsLastDiscoveredAt: state.eventsLastDiscoveredAt ?? instant,
-        jobsLastDiscoveredAt: state.jobsLastDiscoveredAt ?? instant,
-      };
-      return evaluate({ ...state, ...discovered }, new Date(instant)).nudges;
+    function remindersOn(state: JobHuntState, instant: string) {
+      return evaluate(state, new Date(instant)).reminders;
     }
 
     describe("behind pace", () => {
-      it("nudges when a Commitment is behind pace mid-Period", () => {
+      it("sends a Reminder when a Commitment is behind pace mid-Period", () => {
         // Thursday: three days of the week are over, and 4 a week is about 1.7 by now.
-        const nudges = nudgesOn(jobHunt({ commitments: [applyFourAWeek] }), "2026-12-03T12:00:00Z");
+        const reminders = remindersOn(jobHunt({ commitments: [applyFourAWeek] }), "2026-12-03T12:00:00Z");
 
-        expect(nudges).toEqual([expect.objectContaining({ kind: "behindPace", track: "application" })]);
+        expect(reminders).toEqual([expect.objectContaining({ kind: "behindPace", track: "jobSearch" })]);
       });
 
       it("says how far along the Commitment is and how many days are left", () => {
         const state = jobHunt({ commitments: [applyFourAWeek], applications: appliedOn("2026-12-01") });
 
         // Friday, with Friday, Saturday and Sunday still to go.
-        const [nudge] = nudgesOn(state, "2026-12-04T12:00:00Z");
+        const [reminder] = remindersOn(state, "2026-12-04T12:00:00Z");
 
-        expect(nudge.message).toContain("1 of 4 applications");
-        expect(nudge.message).toContain("3 days left");
+        expect(reminder.message).toContain("1 of 4 Applications");
+        expect(reminder.message).toContain("3 days left");
       });
 
-      it("doesn't nudge while the Commitment is on pace", () => {
+      it("doesn't send a Reminder while the Commitment is on pace", () => {
         const state = jobHunt({ commitments: [applyFourAWeek], applications: appliedOn("2026-12-01", "2026-12-02") });
 
-        expect(nudgesOn(state, "2026-12-04T12:00:00Z")).toEqual([]);
+        expect(remindersOn(state, "2026-12-04T12:00:00Z")).toEqual([]);
       });
 
       it("doesn't count today against the job seeker", () => {
         // Monday: nothing is expected before the week's first day is over.
-        const nudges = nudgesOn(jobHunt({ commitments: [applyFourAWeek] }), "2026-11-30T23:00:00Z");
+        const reminders = remindersOn(jobHunt({ commitments: [applyFourAWeek] }), "2026-11-30T23:00:00Z");
 
-        expect(nudges.filter((n) => n.kind === "behindPace")).toEqual([]);
+        expect(reminders.filter((r) => r.kind === "behindPace")).toEqual([]);
       });
 
-      it("doesn't nudge once the Commitment is met", () => {
+      it("doesn't send a Reminder once the Commitment is met", () => {
         const state = jobHunt({
           commitments: [applyFourAWeek],
           applications: appliedOn("2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30"),
         });
 
-        expect(nudgesOn(state, "2026-12-06T12:00:00Z")).toEqual([]);
+        expect(remindersOn(state, "2026-12-06T12:00:00Z")).toEqual([]);
       });
     });
 
     describe("halfway check-in", () => {
       // December 2026 has 31 days, so its halfway point is 16 December.
-      const networkFourAMonth = { track: "networking" as const, target: 4, period: "month" as const, startsOn: "2026-11-01" };
-
-      /** Conversations had on each of `dates`. */
-      function talkedOn(...dates: string[]): Conversation[] {
-        return dates.map((date, i) => conversation({ id: `chat-${i}`, date }));
-      }
+      const networkFourAMonth = { track: "networking" as const, target: 4, startsOn: "2026-11-01" };
 
       it("checks in halfway through a monthly Commitment that's on track", () => {
-        const state = jobHunt({ commitments: [networkFourAMonth], conversations: talkedOn("2026-12-03", "2026-12-10") });
+        const state = jobHunt({ commitments: [networkFourAMonth], conversations: conversationsOn("2026-12-03", "2026-12-10") });
 
-        const nudges = nudgesOn(state, "2026-12-16T12:00:00Z");
+        const reminders = remindersOn(state, "2026-12-16T12:00:00Z");
 
-        expect(nudges).toEqual([expect.objectContaining({ kind: "halfway", track: "networking" })]);
-        expect(nudges[0].message).toContain("2 of 4 Events or Conversations");
+        expect(reminders).toEqual([expect.objectContaining({ kind: "halfway", track: "networking" })]);
+        expect(reminders[0].message).toContain("2 of 4 Events or Conversations");
       });
 
-      it("checks in halfway instead of a behind-pace Nudge when it's behind", () => {
-        const nudges = nudgesOn(jobHunt({ commitments: [networkFourAMonth] }), "2026-12-16T12:00:00Z");
+      it("checks in halfway instead of a behind-pace Reminder when it's behind", () => {
+        const reminders = remindersOn(jobHunt({ commitments: [networkFourAMonth] }), "2026-12-16T12:00:00Z");
 
-        expect(nudges).toEqual([expect.objectContaining({ kind: "halfway", track: "networking" })]);
-        expect(nudges[0].message).toContain("0 of 4 Events or Conversations");
+        expect(reminders).toEqual([expect.objectContaining({ kind: "halfway", track: "networking" })]);
+        expect(reminders[0].message).toContain("0 of 4 Events or Conversations");
       });
 
       it("checks in only on the halfway day", () => {
-        const state = jobHunt({ commitments: [networkFourAMonth], conversations: talkedOn("2026-12-03", "2026-12-10") });
+        const state = jobHunt({ commitments: [networkFourAMonth], conversations: conversationsOn("2026-12-03", "2026-12-10") });
 
-        expect(nudgesOn(state, "2026-12-15T12:00:00Z")).toEqual([]);
-        expect(nudgesOn(state, "2026-12-17T12:00:00Z")).toEqual([]);
+        expect(remindersOn(state, "2026-12-15T12:00:00Z")).toEqual([]);
+        expect(remindersOn(state, "2026-12-17T12:00:00Z")).toEqual([]);
       });
 
       it("finds the halfway day of a short month", () => {
         // February 2027 has 28 days, so its halfway point is the 15th.
-        const nudges = nudgesOn(jobHunt({ commitments: [networkFourAMonth] }), "2027-02-15T12:00:00Z");
+        const reminders = remindersOn(jobHunt({ commitments: [networkFourAMonth] }), "2027-02-15T12:00:00Z");
 
-        expect(nudges).toContainEqual(expect.objectContaining({ kind: "halfway", track: "networking" }));
+        expect(reminders).toContainEqual(expect.objectContaining({ kind: "halfway", track: "networking" }));
       });
 
       it("doesn't check in halfway through a weekly Commitment", () => {
         const state = jobHunt({ commitments: [applyFourAWeek], applications: appliedOn("2026-11-30", "2026-12-01") });
 
         // Thursday is the middle of the week, and 2 of 4 is on pace.
-        expect(nudgesOn(state, "2026-12-03T12:00:00Z")).toEqual([]);
+        expect(remindersOn(state, "2026-12-03T12:00:00Z")).toEqual([]);
       });
     });
 
     describe("Monday summary", () => {
       // Monday 30 November 2026 sums up the week of 23 to 29 November.
       const monday = "2026-11-30T12:00:00Z";
-      const solveTwoAWeek = { track: "interviewPrep" as const, target: 2, period: "week" as const, startsOn: "2026-11-23" };
+      const solveTwoAWeek = { track: "interviewPrep" as const, target: 2, startsOn: "2026-11-23" };
 
       function summaryOn(state: JobHuntState, instant: string) {
-        return nudgesOn(state, instant).find((n) => n.kind === "weeklySummary");
+        return remindersOn(state, instant).find((r) => r.kind === "weeklySummary");
       }
 
       it("sums up the past week every Monday, Track by Track", () => {
@@ -1485,7 +1478,7 @@ describe("evaluate", () => {
           commitments: [applyFourAWeek, solveTwoAWeek],
           applications: appliedOn("2026-11-23", "2026-11-25", "2026-11-29"),
           solvedProblems: [
-            { slug: "two-integer-sum", solvedAt: "2026-11-24T10:00:00Z" },
+            { slug: "two-sum", solvedAt: "2026-11-24T10:00:00Z" },
             { slug: "valid-anagram", solvedAt: "2026-11-26T10:00:00Z" },
           ],
         });
@@ -1493,7 +1486,7 @@ describe("evaluate", () => {
         const summary = summaryOn(state, monday);
 
         expect(summary).toEqual(expect.objectContaining({ kind: "weeklySummary", track: null }));
-        expect(summary!.message).toContain("3 of 4 applications");
+        expect(summary!.message).toContain("3 of 4 Applications");
         expect(summary!.message).toContain("2 of 2 problems");
       });
 
@@ -1503,11 +1496,11 @@ describe("evaluate", () => {
           applications: appliedOn("2026-11-22", "2026-11-24", "2026-11-30"),
         });
 
-        expect(summaryOn(state, monday)!.message).toContain("1 of 4 applications");
+        expect(summaryOn(state, monday)!.message).toContain("1 of 4 Applications");
       });
 
       it("counts a monthly Commitment's actions in the past week", () => {
-        const networkFourAMonth = { track: "networking" as const, target: 4, period: "month" as const, startsOn: "2026-11-01" };
+        const networkFourAMonth = { track: "networking" as const, target: 4, startsOn: "2026-11-01" };
         const state = jobHunt({
           commitments: [networkFourAMonth],
           conversations: [conversation({ id: "a", date: "2026-11-24" }), conversation({ id: "b", date: "2026-11-27" })],
@@ -1528,12 +1521,12 @@ describe("evaluate", () => {
         expect(summaryOn(state, "2026-11-30T03:00:00Z")).toBeUndefined();
       });
 
-      it("comes before the Commitment Nudges", () => {
-        const networkFourAMonth = { track: "networking" as const, target: 4, period: "month" as const, startsOn: "2026-11-01" };
+      it("comes before the Commitment Reminders", () => {
+        const networkFourAMonth = { track: "networking" as const, target: 4, startsOn: "2026-11-01" };
         const state = jobHunt({ commitments: [applyFourAWeek, networkFourAMonth], applications: appliedOn("2026-11-24") });
 
         // 30 November is also late in the month, with nothing done on the Networking Track.
-        const kinds = nudgesOn(state, monday).map((n) => n.kind);
+        const kinds = remindersOn(state, monday).map((r) => r.kind);
 
         expect(kinds).toEqual(["weeklySummary", "behindPace"]);
       });
@@ -1555,16 +1548,16 @@ describe("evaluate", () => {
       // Tuesday 1 December 2026: the Event on 24 November is over.
       const tuesday = "2026-12-01T12:00:00Z";
 
-      it("nudges when an Event the job seeker was going to needs its Event Debrief", () => {
+      it("sends a Reminder when an Event the job seeker was going to needs its Event Debrief", () => {
         const state = jobHunt({ events: [event({ status: "going" })] });
 
-        const nudges = nudgesOn(state, tuesday);
+        const reminders = remindersOn(state, tuesday);
 
-        expect(nudges).toEqual([expect.objectContaining({ kind: "debriefPending", track: "networking" })]);
-        expect(nudges[0].message).toContain("Tampa JS Meetup");
+        expect(reminders).toEqual([expect.objectContaining({ kind: "debriefPending", track: "networking" })]);
+        expect(reminders[0].message).toContain("Tampa JS Meetup");
       });
 
-      it("rolls several pending Event Debriefs into one Nudge that names each", () => {
+      it("rolls several pending Event Debriefs into one Reminder that names each", () => {
         const state = jobHunt({
           events: [
             event({ status: "going" }),
@@ -1573,13 +1566,13 @@ describe("evaluate", () => {
           ],
         });
 
-        const nudges = nudgesOn(state, tuesday);
+        const reminders = remindersOn(state, tuesday);
 
-        expect(nudges).toHaveLength(1);
-        expect(nudges[0].message).toContain("Tampa JS Meetup, PyData Tampa and Devs Who Brunch");
+        expect(reminders).toHaveLength(1);
+        expect(reminders[0].message).toContain("Tampa JS Meetup, PyData Tampa and Devs Who Brunch");
       });
 
-      it("doesn't nudge once the Event Debrief is filled in, or for an Event that isn't over", () => {
+      it("doesn't send a Reminder once the Event Debrief is filled in, or for an Event that isn't over", () => {
         const state = jobHunt({
           events: [
             event({ status: "going", debrief: debrief() }),
@@ -1587,7 +1580,7 @@ describe("evaluate", () => {
           ],
         });
 
-        expect(nudgesOn(state, tuesday)).toEqual([]);
+        expect(remindersOn(state, tuesday)).toEqual([]);
       });
     });
 
@@ -1595,17 +1588,17 @@ describe("evaluate", () => {
       // Tuesday 1 December 2026.
       const tuesday = "2026-12-01T12:00:00Z";
 
-      it("nudges on the day a Milestone is due", () => {
+      it("sends a Reminder on the day a Milestone is due", () => {
         const state = jobHunt({ milestones: [{ kind: "mvp", targetDate: "2026-12-01" }] });
 
-        const nudges = nudgesOn(state, tuesday);
+        const reminders = remindersOn(state, tuesday);
 
-        expect(nudges).toEqual([expect.objectContaining({ kind: "milestoneDue", track: null })]);
-        expect(nudges[0].message).toContain("MVP Milestone");
-        expect(nudges[0].message).toContain("today");
+        expect(reminders).toEqual([expect.objectContaining({ kind: "milestoneDue", track: null })]);
+        expect(reminders[0].message).toContain("MVP Milestone");
+        expect(reminders[0].message).toContain("today");
       });
 
-      it("keeps nudging, in one Nudge, about Milestones past due", () => {
+      it("keeps sending a Reminder, just one, about Milestones past due", () => {
         const state = jobHunt({
           milestones: [
             { kind: "mvp", targetDate: "2026-11-20", reschedules: [{ date: "2026-11-28", note: null, rescheduledOn: "2026-11-20" }] },
@@ -1613,14 +1606,14 @@ describe("evaluate", () => {
           ],
         });
 
-        const nudges = nudgesOn(state, tuesday);
+        const reminders = remindersOn(state, tuesday);
 
-        expect(nudges).toHaveLength(1);
-        expect(nudges[0].message).toContain("MVP Milestone** was due 3 days ago");
-        expect(nudges[0].message).toContain("Pivot Checkpoint** was due 1 day ago");
+        expect(reminders).toHaveLength(1);
+        expect(reminders[0].message).toContain("MVP Milestone** was due 3 days ago");
+        expect(reminders[0].message).toContain("Pivot Checkpoint** was due 1 day ago");
       });
 
-      it("doesn't nudge about a Milestone that's hit or not due yet", () => {
+      it("doesn't send a Reminder about a Milestone that's hit or not due yet", () => {
         const state = jobHunt({
           milestones: [
             { kind: "mvp", targetDate: "2026-11-20", hitOn: "2026-11-22" },
@@ -1628,75 +1621,28 @@ describe("evaluate", () => {
           ],
         });
 
-        expect(nudgesOn(state, tuesday)).toEqual([]);
-      });
-    });
-
-    describe("stale discovery", () => {
-      // Tuesday 1 December 2026, 12:00 UTC.
-      const tuesday = "2026-12-01T12:00:00Z";
-
-      it("nudges when Event discovery last ran more than 7 days ago", () => {
-        const state = jobHunt({ eventsLastDiscoveredAt: "2026-11-23T09:00:00Z", jobsLastDiscoveredAt: tuesday });
-
-        const nudges = nudgesOn(state, tuesday);
-
-        expect(nudges).toEqual([expect.objectContaining({ kind: "staleDiscovery", track: "networking" })]);
-        expect(nudges[0].message).toContain("Find events");
-      });
-
-      it("nudges when Job Lead discovery last ran more than 7 days ago", () => {
-        const state = jobHunt({ eventsLastDiscoveredAt: tuesday, jobsLastDiscoveredAt: "2026-11-20T09:00:00Z" });
-
-        const nudges = nudgesOn(state, tuesday);
-
-        expect(nudges).toEqual([expect.objectContaining({ kind: "staleDiscovery", track: "application" })]);
-        expect(nudges[0].message).toContain("Find jobs");
-      });
-
-      it("doesn't nudge about discovery that ran within the past 7 days", () => {
-        const state = jobHunt({
-          eventsLastDiscoveredAt: "2026-11-24T13:00:00Z",
-          jobsLastDiscoveredAt: "2026-11-30T09:00:00Z",
-        });
-
-        expect(nudgesOn(state, tuesday)).toEqual([]);
-      });
-
-      it("nudges about discovery that has never run", () => {
-        const nudges = evaluate(jobHunt(), new Date(tuesday)).nudges;
-
-        expect(nudges).toEqual([
-          expect.objectContaining({ kind: "staleDiscovery", track: "networking" }),
-          expect.objectContaining({ kind: "staleDiscovery", track: "application" }),
-        ]);
-        expect(nudges[0].message).toContain("haven't looked for events yet");
-        expect(nudges[1].message).toContain("haven't looked for Job Leads yet");
+        expect(remindersOn(state, tuesday)).toEqual([]);
       });
     });
 
     describe("all together", () => {
-      it("sends every rule's Nudges in one list, pending Event Debriefs first and stale discovery last", () => {
+      it("sends every rule's Reminders in one list, pending Event Debriefs first", () => {
         // Monday 30 November 2026, with something for every rule. Late in the month, with no Networking done.
-        const networkFourAMonth = { track: "networking" as const, target: 4, period: "month" as const, startsOn: "2026-11-01" };
+        const networkFourAMonth = { track: "networking" as const, target: 4, startsOn: "2026-11-01" };
         const state = jobHunt({
           commitments: [applyFourAWeek, networkFourAMonth],
           applications: appliedOn("2026-11-24"),
           events: [event({ status: "going" })],
           milestones: [{ kind: "mvp", targetDate: "2026-11-30" }],
-          eventsLastDiscoveredAt: "2026-11-01T09:00:00Z",
-          jobsLastDiscoveredAt: "2026-11-01T09:00:00Z",
         });
 
-        const kinds = nudgesOn(state, "2026-11-30T12:00:00Z").map((n) => `${n.kind}:${n.track}`);
+        const kinds = remindersOn(state, "2026-11-30T12:00:00Z").map((r) => `${r.kind}:${r.track}`);
 
         expect(kinds).toEqual([
           "debriefPending:networking",
           "weeklySummary:null",
           "milestoneDue:null",
           "behindPace:networking",
-          "staleDiscovery:networking",
-          "staleDiscovery:application",
         ]);
       });
     });

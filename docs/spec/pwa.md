@@ -71,7 +71,7 @@ Each story names the ticket that delivers it.
 
 ### Interview Prep
 
-16. As a job seeker, I want to check off NeetCode 150 problems, each linking to LeetCode, so that I can practise on my phone and track what's done. (#43)
+16. As a job seeker, I want to check off NeetCode 150 problems, each linking to LeetCode (or to NeetCode's free version when LeetCode's needs a subscription), so that I can practise on my phone and track what's done. (#43)
 17. As a job seeker, I want to filter problems by solved and unsolved, so that I can pick what to do next. (#43)
 18. As a job seeker, I want solved problems to count toward my Interview Prep Commitment, so that practice keeps my Streak alive. (#43)
 
@@ -168,7 +168,7 @@ Each story names the ticket that delivers it.
 - Marking a Lead as applied creates its Application, filled in from the Lead.
 - Application fields: Company, Position and Date applied (default today) are required; Status defaults to Applied. Optional: Location, Job type (in-person, remote, hybrid, travel), Follow-up date and Follow-up Contact, Referral (a Contact picker; empty means none), Salary min and max (whole dollars per year), Link, Notes.
 - Deleting a Contact erases their details, but Conversations with them stay as a nameless "deleted Contact" and still count, so past Periods and Streaks don't change. Follow-up and Referral links on Applications are cleared.
-- Conversations are always with a Contact (the glossary's rule). `core/conversations.ts` currently allows someone who isn't a Contact; that changes.
+- Conversations are always with a Contact (the glossary's rule).
 
 ### Accounts and privacy
 

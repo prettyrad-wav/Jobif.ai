@@ -60,7 +60,7 @@ Each Achievement is its own trophy, with no levels. "Source" says whether the tr
 
 ## Mid-Period check-in (monthly Commitments)
 
-A month is too long to go without feedback. Halfway through every monthly Period, a Nudge gives a check-in whether you're ahead or behind:
+A month is too long to go without feedback. Halfway through every monthly Period, a Reminder gives a check-in whether you're ahead or behind:
 
 - **On track:** "You're on track to hit your networking goal this month!"
 - **Behind:** "The month is half over and you haven't gone to any events! I know we're in tech, but it's time to leave your dark nerd cave and go talk to someone."
